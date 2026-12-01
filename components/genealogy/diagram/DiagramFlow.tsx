@@ -685,33 +685,44 @@ export default function DiagramFlow({ selectedSystem, diagramViewKey }: { select
     }
   }, [filteredTree, focusedSubtreeNode, focusMapVersion, generateGraphNodes, handleToggleExpand, setNodes, setEdges, fitView, setCenter, getNodePosition, editMode, displayMode])
 
+  // Tải toàn bộ user theo từng trang — API mặc định chỉ trả 200 người đầu,
+  // nên phải lật trang theo `total` mới có đủ mọi thành viên trong dữ liệu.
+  const loadAllUsers = useCallback(async () => {
+    setLoadingUsers(true)
+    try {
+      const pageSize = 1000
+      const all: { id: number; name: string | null; email: string | null }[] = []
+      let total = Infinity
+      while (all.length < total) {
+        const res = await fetch(`/api/admin/users/list?limit=${pageSize}&skip=${all.length}`)
+        const data = await res.json()
+        const batch = (data.users || []) as typeof all
+        if (typeof data.total === 'number') total = data.total
+        if (batch.length === 0) break
+        all.push(...batch)
+        if (batch.length < pageSize && typeof data.total !== 'number') break
+      }
+      setUsersList(all)
+    } catch (e) {
+      console.error(e)
+    } finally {
+      setLoadingUsers(false)
+    }
+  }, [])
+
   // Fetch users when Add F1 modal opens
   useEffect(() => {
     if (addF1Modal.show && usersList.length === 0) {
-      setLoadingUsers(true)
-      fetch('/api/admin/users/list')
-        .then(res => res.json())
-        .then(data => {
-          if (data.users) setUsersList(data.users)
-        })
-        .catch(console.error)
-        .finally(() => setLoadingUsers(false))
+      loadAllUsers()
     }
-  }, [addF1Modal.show, usersList.length])
+  }, [addF1Modal.show, usersList.length, loadAllUsers])
 
   // Fetch users when Create Root modal opens
   useEffect(() => {
     if (createRootModal.show && usersList.length === 0) {
-      setLoadingUsers(true)
-      fetch('/api/admin/users/list')
-        .then(res => res.json())
-        .then(data => {
-          if (data.users) setUsersList(data.users)
-        })
-        .catch(console.error)
-        .finally(() => setLoadingUsers(false))
+      loadAllUsers()
     }
-  }, [createRootModal.show, usersList.length])
+  }, [createRootModal.show, usersList.length, loadAllUsers])
 
   // Filtered users based on search
   const filteredUsers = userSearch.trim()
