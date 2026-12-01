@@ -88,6 +88,20 @@ async function handleInbound(message) {
   }
 }
 
+/** Tin nhắn trong nhóm được theo dõi (nhóm lớp): đẩy về website lưu trữ
+ * để trợ lý đọc và xử lý; không tạo yêu cầu CRM như tin riêng. */
+async function handleGroupInbound(message) {
+  if (!message.zaloMsgId || !message.groupId || !message.senderZaloId) return
+  try {
+    const result = await bridgeApi.groupInbound(message)
+    if (!result?.duplicated) {
+      console.log(`[care-bridge] Tin nhóm từ ${message.senderName || message.senderZaloId} đã lưu về website${result?.studentId ? ` (khớp học viên #${result.studentId})` : ''}.`)
+    }
+  } catch (error) {
+    console.error('[care-bridge] Không đẩy được tin nhóm về website:', error?.message || error)
+  }
+}
+
 async function heartbeatLoop() {
   for (;;) {
     try {
@@ -203,6 +217,7 @@ async function syncDirectory() {
 async function connectZalo() {
   zalo = new ZaloConnection({
     onMessage: (message) => { void handleInbound(message) },
+    onGroupMessage: (message) => { void handleGroupInbound(message) },
     onDisconnected: () => { void scheduleReconnect() },
   })
   await zalo.connect()

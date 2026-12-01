@@ -149,6 +149,21 @@ export function isQuietHoursExceptionKey(idempotencyKey: string): boolean {
   return QUIET_EXCEPTION_SUFFIXES.some((suffix) => idempotencyKey.endsWith(suffix))
 }
 
+/**
+ * Ánh xạ nhóm Zalo mà bridge theo dõi tin nhắn → khóa học phụ trách
+ * (bridge 1.2.0, 01/12/2026): bridge chỉ đẩy tin nhóm của các nhóm nó
+ * được cấu hình theo dõi (CARE_WATCH_GROUP_IDS); website dùng bảng này
+ * để gắn courseId cho tin nhóm khi lưu. Nhóm chưa có trong bảng vẫn
+ * được lưu với courseId trống.
+ */
+export const CARE_BRIDGE_GROUP_COURSES: Record<string, number> = {
+  '6861368392075230672': 97, // Nhóm lớp 1000 video nhân hiệu - ứng dụng AI - MFC
+}
+
+export function courseIdForBridgeGroup(groupId: string): number | null {
+  return CARE_BRIDGE_GROUP_COURSES[groupId] ?? null
+}
+
 /** Bridge còn "trực tuyến" nếu nhịp tim gần nhất trong khoảng cho phép. */
 export function isBridgeOnline(lastHeartbeatAt: Date | string | null, now: Date, withinMs = CARE_BRIDGE_ONLINE_WITHIN_MS): boolean {
   if (!lastHeartbeatAt) return false

@@ -41,5 +41,12 @@ export const config = {
   dataDir: path.join(rootDir, 'data'),
   sessionPath: path.join(rootDir, 'data', 'session.json'),
   sentKeysPath: path.join(rootDir, 'data', 'sent-keys.json'),
-  version: 'care-bridge@1.1.0',
+  version: 'care-bridge@1.2.0',
+  // Nhóm Zalo bridge nghe tin nhắn trong nhóm (ngăn cách bằng dấu phẩy
+  // trong biến CARE_WATCH_GROUP_IDS của .env). Mặc định là nhóm lớp
+  // 1000 video; các nhóm còn lại bridge không nghe để tránh ngập dữ liệu.
+  watchGroupIds: (process.env.CARE_WATCH_GROUP_IDS || '6861368392075230672')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean),
 }
