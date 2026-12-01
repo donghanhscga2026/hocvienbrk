@@ -191,4 +191,11 @@ ok(bridgeIndex.includes('handleGroupInbound') && bridgeIndex.includes('groupInbo
 ok(read('care-bridge/src/api-client.js').includes('/api/care-bridge/group-inbound'), 'bridge gọi được route tin nhóm')
 ok(read('care-bridge/src/config.js').includes("version: 'care-bridge@1.2.0'"), 'phiên bản bridge là 1.2.0')
 
+/* 9) Đầu mối trạng thái cho cơ chế dò sự kiện (chỉ số đếm, không nội dung) */
+const watchStatusRoute = read('app/api/care-bridge/watch-status/route.ts')
+ok(watchStatusRoute.includes('zaloCareInbound.findFirst') && watchStatusRoute.includes('zaloGroupInbound.findFirst'), 'đầu mối trạng thái đọc mã mới nhất của tin riêng + tin nhóm')
+ok(watchStatusRoute.includes('courseId: 97') && watchStatusRoute.includes('lesson97'), 'đầu mối trạng thái theo dõi bài học khóa 97')
+ok(!watchStatusRoute.includes('content') && !watchStatusRoute.includes('senderName') && !watchStatusRoute.includes('zaloMsgId'), 'đầu mối trạng thái KHÔNG chứa nội dung tin hay người gửi')
+ok(watchStatusRoute.includes('no-store'), 'đầu mối trạng thái tắt cache')
+
 console.log(`test-care-bridge: ${checks}/${checks} kiểm chứng PASS`)
