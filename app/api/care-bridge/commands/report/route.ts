@@ -1,19 +1,25 @@
 import { z } from 'zod'
 import { authorizeBridgeRequest, bridgeJson, parseBridgeBody } from '@/lib/care/bridge-http'
-import { reportCommand } from '@/lib/care/bridge-store'
+import { reportCommand, reportGroupPost } from '@/lib/care/bridge-store'
 export const dynamic = 'force-dynamic'
 
 const bodySchema = z.object({
-  commandId: z.number().int().positive(),
+  commandId: z.number().int().positive().optional(),
+  groupPostId: z.number().int().positive().optional(),
   ok: z.boolean(),
   error: z.string().max(500).nullable().optional(),
   zaloUserId: z.string().max(100).nullable().optional(),
-}).strict()
+  zaloMsgId: z.string().max(100).nullable().optional(),
+}).strict().refine(
+  (v) => (v.commandId == null) !== (v.groupPostId == null),
+  { message: 'Phải có đúng một trong hai: commandId hoặc groupPostId.' },
+)
 
 /**
- * Care Bridge báo kết quả gửi 1 lệnh (ký HMAC): IN_FLIGHT → SENT hoặc
- * FAILED. Kèm zaloUserId của người nhận (nếu bridge biết) để website
- * khớp hội thoại đến sau này về đúng học viên.
+ * Care Bridge báo kết quả 1 lệnh (ký HMAC): IN_FLIGHT → SENT hoặc
+ * FAILED. Lệnh gửi riêng kèm zaloUserId của người nhận (nếu bridge
+ * biết) để website khớp hội thoại đến sau này về đúng học viên; lệnh
+ * đăng nhóm kèm zaloMsgId của bài đã đăng.
  */
 export async function POST(request: Request) {
   const auth = await authorizeBridgeRequest(request)
@@ -23,8 +29,17 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(raw)
   if (!parsed.success) return bridgeJson({ error: parsed.error.issues[0]?.message || 'Dữ liệu không hợp lệ.' }, 400)
   try {
+    if (parsed.data.groupPostId != null) {
+      const result = await reportGroupPost({
+        groupPostId: parsed.data.groupPostId,
+        ok: parsed.data.ok,
+        error: parsed.data.error ?? null,
+        zaloMsgId: parsed.data.zaloMsgId ?? null,
+      })
+      return bridgeJson(result, result.applied ? 200 : 409)
+    }
     const result = await reportCommand({
-      commandId: parsed.data.commandId,
+      commandId: parsed.data.commandId as number,
       ok: parsed.data.ok,
       error: parsed.data.error ?? null,
       zaloUserId: parsed.data.zaloUserId ?? null,

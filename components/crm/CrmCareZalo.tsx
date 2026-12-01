@@ -17,6 +17,15 @@ type PanelData = {
     id: number; zaloUserId: string; studentId: number | null; studentName: string | null
     courseId: number | null; courseName: string | null; text: string; crmRequestId: string | null; createdAt: string
   }[]
+  groupPosts: {
+    id: number; groupId: string; groupName: string | null; courseId: number | null; courseName: string | null
+    body: string; imageUrl: string | null; status: CommandStatus; error: string | null
+    createdAt: string; sentAt: string | null
+  }[]
+  directory: {
+    syncedAt: string | null
+    groups: { groupId: string; name: string | null; totalMember: number | null; memberCount: number }[]
+  }
   canControl: boolean
 }
 
@@ -169,6 +178,24 @@ export default function CrmCareZalo({ revision }: { revision: number }) {
             <p className={'text-xs font-medium ' + (inbound.crmRequestId ? 'text-emerald-700' : 'text-slate-400')}>{inbound.crmRequestId ? 'Đã tạo yêu cầu CRM — xem ở tab Yêu cầu & phản hồi' : 'Chưa tạo yêu cầu'}</p>
           </article>)}{data.inbounds.length === 0 && <p className="p-8 text-center text-sm text-slate-500">Chưa có tin Zalo đến nào. Khi Care Bridge chạy và học viên nhắn vào nick trợ lý, tin sẽ hiện ở đây.</p>}</div>
         </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white">
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-4">
+            <h2 className="text-sm font-semibold text-slate-900">Bài đăng vào nhóm Zalo</h2>
+            <span className="text-xs text-slate-400">Tin tổng kết lớp đăng vào nhóm do bridge thực thi, cùng hàng đợi bảo đảm như lệnh gửi riêng</span>
+          </div>
+          <div className="divide-y divide-slate-100">{data.groupPosts.map(post => <article key={post.id} className="space-y-2 p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="min-w-0 break-words text-sm text-slate-900">{post.groupName || 'Nhóm Zalo'}</strong>
+              <span className={'rounded-md px-2 py-0.5 text-xs font-semibold ' + STATUS_CLASS[post.status]}>{STATUS_LABEL[post.status]}</span>
+              <span className="text-xs text-slate-400">{post.courseName || 'Không gắn khóa'} · Xếp lúc {formatTime(post.createdAt)}</span>
+            </div>
+            <p className="line-clamp-2 text-sm leading-6 text-slate-700">“{post.body}”</p>
+            {post.imageUrl && <p className="text-xs text-slate-400">Có ảnh đính kèm</p>}
+            {post.error && <p className="text-xs text-red-700">Lỗi: {post.error}</p>}
+            {post.sentAt && <p className="text-xs text-slate-400">Đã đăng lúc {formatTime(post.sentAt)}</p>}
+          </article>)}{data.groupPosts.length === 0 && <p className="p-8 text-center text-sm text-slate-500">Chưa có bài đăng nhóm nào trong phạm vi của bạn.</p>}</div>
+        </section>
       </div>
 
       <div className="space-y-4">
@@ -202,10 +229,25 @@ export default function CrmCareZalo({ revision }: { revision: number }) {
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4">
+          <h3 className="text-sm font-semibold text-slate-900">Danh bạ nhóm Zalo</h3>
+          <p className="mt-2 text-xs leading-5 text-slate-500">
+            {data.directory.syncedAt
+              ? `Bridge đã đồng bộ lúc ${formatTime(data.directory.syncedAt)} — căn cứ khớp học viên với Zalo ID lấy từ nhóm lớp.`
+              : 'Bridge chưa đồng bộ danh bạ nhóm. Khi bridge chạy bản mới, danh sách nhóm và thành viên sẽ tự về đây.'}
+          </p>
+          <ul className="mt-2 space-y-1.5 text-xs leading-5 text-slate-600">
+            {data.directory.groups.map(group => <li key={group.groupId} className="flex justify-between gap-2">
+              <span className="min-w-0 break-words font-medium text-slate-700">{group.name || 'Nhóm không tên'}</span>
+              <span className="shrink-0 text-slate-400">{group.memberCount} thành viên</span>
+            </li>)}
+          </ul>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-4">
           <h3 className="text-sm font-semibold text-slate-900">Rào chắn kênh Zalo</h3>
           <ul className="mt-2 list-disc space-y-1.5 pl-5 text-xs leading-5 text-slate-600">
             <li>Chỉ gửi cho học viên đã ghi danh hoặc đã có hội thoại — không gửi lạnh cho người lạ.</li>
-            <li>Giãn cách 10–25 giây/tin, tối đa 20 tin/phút, không gửi trong khung 22:00–06:00.</li>
+            <li>Giãn cách 10–25 giây/tin, tối đa 20 tin/phút, không gửi trong khung 22:00–06:00 (ngoại lệ duy nhất: lệnh kết quả lớp 97 lúc 04:00 — chốt ngày và tổng kết nhóm).</li>
             <li>Trần 1 nhắc chăm sóc/ngày/học viên tính liên kênh (app + Zalo), tôn trọng trạng thái đang có người thật xử lý.</li>
             <li>Bridge gặp sự cố → bật tắt khẩn cấp ở panel này, hàng đợi giữ nguyên chờ mở lại.</li>
           </ul>

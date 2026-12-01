@@ -36,4 +36,5 @@ export const bridgeApi = {
   claim: (limit) => signedPost('/api/care-bridge/commands/claim', { limit }),
   report: (payload) => signedPost('/api/care-bridge/commands/report', payload),
   inbound: (payload) => signedPost('/api/care-bridge/inbound', payload),
+  directory: (payload) => signedPost('/api/care-bridge/directory', payload),
 }

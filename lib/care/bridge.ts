@@ -118,6 +118,37 @@ export function decideClaim(input: {
   return { held: false, reason: null, allowed: Math.min(requested, remaining) }
 }
 
+/**
+ * Khung giờ yên lặng của kênh Zalo theo giờ Việt Nam: 22:00 → 06:00.
+ * Từ nâng cấp 01/12/2026 cổng giờ yên lặng đặt ở phía WEBSITE (hàm này
+ * dùng trong claimCommands): trong khung giờ này website chỉ nhả các
+ * lệnh thuộc diện ngoại lệ (xem isQuietHoursExceptionKey), bridge hỏi
+ * lệnh liên tục và nghe theo cổng — bridge không tự chặn theo giờ nữa.
+ */
+export function isBridgeQuietHours(now: Date): boolean {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now)
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value || 0)
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value || 0)
+  const total = hour * 60 + minute
+  return total >= 22 * 60 || total < 6 * 60
+}
+
+const QUIET_EXCEPTION_SUFFIXES = ['-day_close_ok', '-day_close_missing', '-group_daily_summary']
+
+/**
+ * Lệnh được xả trong giờ yên lặng (lệnh của giảng viên 01/12/2026):
+ * CHỈ các lệnh kết quả lớp 97 — chốt ngày day_close_ok/day_close_missing
+ * và tin tổng kết nhóm group_daily_summary, nhận diện qua khóa chống
+ * trùng "class97-..." do phía điều phối lớp sinh. Mọi lệnh khác (kể cả
+ * lệnh nhắc lớp 97 ban ngày) vẫn bị giữ tới 06:00.
+ */
+export function isQuietHoursExceptionKey(idempotencyKey: string): boolean {
+  if (!idempotencyKey.startsWith('class97-')) return false
+  return QUIET_EXCEPTION_SUFFIXES.some((suffix) => idempotencyKey.endsWith(suffix))
+}
+
 /** Bridge còn "trực tuyến" nếu nhịp tim gần nhất trong khoảng cho phép. */
 export function isBridgeOnline(lastHeartbeatAt: Date | string | null, now: Date, withinMs = CARE_BRIDGE_ONLINE_WITHIN_MS): boolean {
   if (!lastHeartbeatAt) return false

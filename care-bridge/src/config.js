@@ -41,5 +41,5 @@ export const config = {
   dataDir: path.join(rootDir, 'data'),
   sessionPath: path.join(rootDir, 'data', 'session.json'),
   sentKeysPath: path.join(rootDir, 'data', 'sent-keys.json'),
-  version: 'care-bridge@1.0.0',
+  version: 'care-bridge@1.1.0',
 }
