@@ -40,7 +40,7 @@ const bridge = loadModule('lib/care/bridge.ts')
 const {
   careBridgeSignature, verifyCareBridgeSignature, buildZaloIdempotencyKey,
   canTransitionCommand, decideClaim, isBridgeOnline,
-  isBridgeQuietHours, isQuietHoursExceptionKey,
+  isBridgeQuietHours, isQuietHoursExceptionKey, courseIdForBridgeGroup,
   CARE_BRIDGE_DAILY_LIMIT,
 } = bridge
 
@@ -171,5 +171,24 @@ const bridgeZalo = read('care-bridge/src/zalo.js')
 ok(bridgeZalo.includes('sendGroupMessage') && bridgeZalo.includes('listGroupsWithMembers') && bridgeZalo.includes('getGroupMembersInfo'), 'bridge đọc được nhóm + thành viên qua zca-js')
 ok(bridgeZalo.includes('attachments') && bridgeZalo.includes('downloadImageAttachment'), 'bridge gửi được ảnh đính kèm')
 ok(read('care-bridge/src/api-client.js').includes('/api/care-bridge/directory'), 'bridge gọi được route đồng bộ danh bạ')
+
+/* 8) Bridge 1.2.0 — nghe tin nhắn trong nhóm lớp */
+ok(courseIdForBridgeGroup('6861368392075230672') === 97, 'nhóm lớp 1000 video → khóa 97')
+ok(courseIdForBridgeGroup('123') === null, 'nhóm lạ → courseId trống')
+ok(schema.includes('model ZaloGroupInbound') && schema.includes('mentionsNick'), 'schema có model ZaloGroupInbound + mentionsNick')
+const groupInboundMigration = fs.readdirSync(migrationDir).find((name) => name.includes('care_bridge_group_inbound'))
+ok(Boolean(groupInboundMigration), 'có thư mục migration tin nhóm')
+if (groupInboundMigration) {
+  const sql = read('prisma/migrations/' + groupInboundMigration + '/migration.sql')
+  ok(sql.includes('CREATE TABLE "ZaloGroupInbound"') && sql.includes('GRANT ALL PRIVILEGES ON TABLE public."ZaloGroupInbound"'), 'migration tin nhóm tạo bảng + GRANT')
+}
+const groupInboundRoute = read('app/api/care-bridge/group-inbound/route.ts')
+ok(groupInboundRoute.includes('authorizeBridgeRequest') && groupInboundRoute.includes('receiveGroupInbound'), 'route group-inbound qua HMAC + lưu tin nhóm')
+const bridgeStore = read('lib/care/bridge-store.ts')
+ok(bridgeStore.includes('receiveGroupInbound') && bridgeStore.includes('zaloGroupInbound.create'), 'bridge-store có hàm nhận tin nhóm')
+ok(bridgeZalo.includes('ThreadType.Group') && bridgeZalo.includes('watchGroupIds') && bridgeZalo.includes('onGroupMessage'), 'bridge nghe tin nhóm theo danh sách theo dõi')
+ok(bridgeIndex.includes('handleGroupInbound') && bridgeIndex.includes('groupInbound'), 'tiến trình chính đẩy tin nhóm về website')
+ok(read('care-bridge/src/api-client.js').includes('/api/care-bridge/group-inbound'), 'bridge gọi được route tin nhóm')
+ok(read('care-bridge/src/config.js').includes("version: 'care-bridge@1.2.0'"), 'phiên bản bridge là 1.2.0')
 
 console.log(`test-care-bridge: ${checks}/${checks} kiểm chứng PASS`)

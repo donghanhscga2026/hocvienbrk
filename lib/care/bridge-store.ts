@@ -6,7 +6,7 @@ import { CrmError } from '@/lib/crm/service'
 import { careScopeCourseIds } from './queue'
 import { vnDateString, vnDayStartUtc } from './rules'
 import {
-  CARE_BRIDGE_DAILY_LIMIT, buildZaloIdempotencyKey, canTransitionCommand, decideClaim,
+  CARE_BRIDGE_DAILY_LIMIT, buildZaloIdempotencyKey, canTransitionCommand, courseIdForBridgeGroup, decideClaim,
   isBridgeOnline, isBridgeQuietHours, type ZaloCommandStatus,
 } from './bridge'
 
@@ -487,6 +487,68 @@ export async function receiveInbound(input: {
     return { requestId: request.id, inboundId: inbound.id }
   })
   return { duplicated: false, inboundId: result.inboundId, crmRequestId: result.requestId, studentId: student?.id ?? null, matchedBy }
+}
+
+export interface GroupInboundResult {
+  duplicated: boolean
+  inboundId: number | null
+  studentId: number | null
+  courseId: number | null
+}
+
+/**
+ * Nhận 1 tin nhắn trong nhóm Zalo mà bridge theo dõi (bridge 1.2.0):
+ * chống trùng bằng zaloMsgId (unique ở DB), gắn khóa học theo bảng ánh
+ * xạ nhóm → khóa, khớp học viên theo lệnh đã gửi thành công cho chính
+ * Zalo ID người gửi (targetZaloUserId của các lệnh gửi theo danh bạ
+ * nhóm, hoặc zaloUserId đã ghi nhận khi gửi theo số điện thoại).
+ * Tin nhóm chỉ lưu để trợ lý đọc và xử lý theo kịch bản — KHÔNG tạo
+ * CrmRequest như tin riêng, tránh làm ngập hàng đợi hỗ trợ.
+ */
+export async function receiveGroupInbound(input: {
+  groupId: string
+  groupName?: string | null
+  zaloMsgId: string
+  senderZaloId: string
+  senderName?: string | null
+  text: string
+  mentionsNick?: boolean
+}): Promise<GroupInboundResult> {
+  const zaloMsgId = input.zaloMsgId.slice(0, 200)
+  const senderZaloId = input.senderZaloId.slice(0, 100)
+  const existing = await prisma.zaloGroupInbound.findUnique({ where: { zaloMsgId }, select: { id: true, studentId: true, courseId: true } })
+  if (existing) return { duplicated: true, inboundId: existing.id, studentId: existing.studentId, courseId: existing.courseId }
+
+  let courseId = courseIdForBridgeGroup(input.groupId)
+  let studentId: number | null = null
+  const sent = await prisma.zaloCareCommand.findFirst({
+    where: {
+      status: 'SENT',
+      OR: [{ targetZaloUserId: senderZaloId }, { zaloUserId: senderZaloId }],
+    },
+    orderBy: { sentAt: 'desc' },
+    select: { studentId: true, courseId: true },
+  })
+  if (sent) {
+    studentId = sent.studentId
+    if (courseId == null) courseId = sent.courseId
+  }
+
+  const created = await prisma.zaloGroupInbound.create({
+    data: {
+      groupId: input.groupId.slice(0, 100),
+      groupName: input.groupName ? input.groupName.slice(0, 200) : null,
+      zaloMsgId,
+      senderZaloId,
+      senderName: input.senderName ? input.senderName.slice(0, 200) : null,
+      studentId,
+      courseId,
+      text: input.text.slice(0, 4000),
+      mentionsNick: input.mentionsNick === true,
+    },
+    select: { id: true },
+  })
+  return { duplicated: false, inboundId: created.id, studentId, courseId }
 }
 
 export interface BridgePanelData {

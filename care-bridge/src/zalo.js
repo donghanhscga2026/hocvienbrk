@@ -54,10 +54,11 @@ function saveQrImage(image) {
 }
 
 export class ZaloConnection {
-  constructor({ onMessage, onDisconnected }) {
+  constructor({ onMessage, onGroupMessage, onDisconnected }) {
     this.api = null
     this.ownId = null
     this.onMessage = onMessage
+    this.onGroupMessage = onGroupMessage
     this.onDisconnected = onDisconnected
     this.userCache = new Map()
   }
@@ -114,7 +115,29 @@ export class ZaloConnection {
     listener.on('message', (message) => {
       try {
         if (message.isSelf) return
-        if (message.type !== ThreadType.User) return // GĐ4 chỉ xử lý hội thoại 1-1 với học viên
+        if (message.type === ThreadType.Group) {
+          // Bản 1.2.0: nghe thêm tin nhắn trong các nhóm được theo dõi
+          // (mặc định là nhóm lớp) để trợ lý đọc và xử lý theo kịch bản.
+          const groupId = String(message.threadId || '')
+          if (!config.watchGroupIds.includes(groupId)) return
+          const groupText = typeof message.data?.content === 'string' ? message.data.content : ''
+          if (!groupText.trim()) return // tin nhóm không phải văn bản (ảnh/tệp) để đợt sau
+          const mentions = Array.isArray(message.data?.mentions) ? message.data.mentions : []
+          const mentionsNick = this.ownId != null && (
+            mentions.some((mention) => String(mention?.uid || '') === this.ownId)
+            || String(message.data?.quote?.ownerId || '') === this.ownId
+          )
+          this.onGroupMessage?.({
+            groupId,
+            zaloMsgId: String(message.data?.msgId || message.messageId || ''),
+            senderZaloId: String(message.data?.uidFrom || ''),
+            senderName: String(message.data?.dName || ''),
+            text: groupText.slice(0, 4000),
+            mentionsNick,
+          })
+          return
+        }
+        if (message.type !== ThreadType.User) return // Ngoài nhóm theo dõi: chỉ xử lý hội thoại 1-1 với học viên
         const text = typeof message.data?.content === 'string' ? message.data.content : ''
         if (!text.trim()) return // bản này chỉ chuyển tin văn bản về CRM; ảnh/tệp sẽ bổ sung sau
         this.onMessage({

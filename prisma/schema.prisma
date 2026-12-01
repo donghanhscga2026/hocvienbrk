@@ -96,6 +96,7 @@ model User {
   zaloCareCommandsCreated      ZaloCareCommand[]       @relation("ZaloCareCommandCreator")
   zaloCareInbounds             ZaloCareInbound[]       @relation("ZaloCareInboundStudent")
   zaloGroupPostsCreated        ZaloGroupPost[]         @relation("ZaloGroupPostCreator")
+  zaloGroupInbounds            ZaloGroupInbound[]      @relation("ZaloGroupInboundStudent")
 
   @@index([email])
   @@index([phone])
@@ -445,6 +446,7 @@ model Course {
   zaloCareCommands            ZaloCareCommand[]
   zaloCareInbounds            ZaloCareInbound[]
   zaloGroupPosts              ZaloGroupPost[]
+  zaloGroupInbounds           ZaloGroupInbound[]
 
   @@index([teacherId])
 }
@@ -704,6 +706,33 @@ model ZaloGroupPost {
   course         Course?               @relation(fields: [courseId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
+  @@index([courseId])
+}
+
+/// Tin nhắn học viên viết trong nhóm Zalo được bridge theo dõi (nhóm lớp),
+/// bridge 1.2.0 đẩy về website qua API ký HMAC để trợ lý đọc và xử lý:
+/// chống trùng theo zaloMsgId, khớp học viên theo lịch sử lệnh đã gửi cho
+/// chính Zalo ID đó (targetZaloUserId / zaloUserId trên ZaloCareCommand).
+/// Khác tin riêng 1-1: tin nhóm KHÔNG tạo CrmRequest, chỉ lưu để trợ lý
+/// theo dõi và phản hồi theo kịch bản lớp. studentId để trống khi chưa
+/// khớp được học viên.
+model ZaloGroupInbound {
+  id           Int      @id @default(autoincrement())
+  groupId      String
+  groupName    String?
+  zaloMsgId    String   @unique
+  senderZaloId String
+  senderName   String?
+  studentId    Int?
+  courseId     Int?
+  text         String
+  mentionsNick Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  student      User?    @relation("ZaloGroupInboundStudent", fields: [studentId], references: [id], onDelete: SetNull)
+  course       Course?  @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@index([groupId, createdAt])
+  @@index([studentId])
   @@index([courseId])
 }
 
