@@ -11,6 +11,7 @@ export async function GET(request: Request) {
     const qSearch = searchParams.get('search')
     const limit = parseInt(searchParams.get('limit') || '200')
     const maxLimit = Math.min(limit, 2000)
+    const skip = Math.max(parseInt(searchParams.get('skip') || '0') || 0, 0)
 
     const where: any = {}
     if (qSearch?.trim()) {
@@ -32,14 +33,19 @@ export async function GET(request: Request) {
       }
     }
 
-    const users = await prisma.user.findMany({
-      where: Object.keys(where).length ? where : undefined,
-      select: { id: true, name: true, email: true },
-      orderBy: { id: 'asc' },
-      take: maxLimit,
-    })
+    const whereArg = Object.keys(where).length ? where : undefined
+    const [total, users] = await Promise.all([
+      prisma.user.count({ where: whereArg }),
+      prisma.user.findMany({
+        where: whereArg,
+        select: { id: true, name: true, email: true },
+        orderBy: { id: 'asc' },
+        skip,
+        take: maxLimit,
+      }),
+    ])
 
-    return NextResponse.json({ users })
+    return NextResponse.json({ users, total })
   } catch (error) {
     console.error('[API] Users list error:', error)
     return NextResponse.json({ error: 'Internal error' }, { status: 500 })
