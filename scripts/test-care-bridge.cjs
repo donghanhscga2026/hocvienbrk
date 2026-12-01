@@ -12,7 +12,12 @@
       → ngoại tuyến.
    6) Kiểm tra nguồn: schema có 2 model + enum + khóa unique; migration
       tồn tại; 4 route bridge đều qua authorizeBridgeRequest (503 khi
-      chưa đặt secret); CRM có tab Kênh Zalo + nút Gửi qua Zalo. */
+      chưa đặt secret); CRM có tab Kênh Zalo + nút Gửi qua Zalo.
+   7) Nâng cấp 01/12/2026: giờ yên lặng 22:00–06:00 giờ VN (đúng các
+      mốc biên), khóa ngoại lệ chỉ gồm lệnh kết quả lớp 97; schema có
+      targetZaloUserId/imageUrl + model ZaloGroupPost; migration nâng
+      cấp tồn tại; route directory qua HMAC; bridge gửi được theo uid,
+      đăng nhóm, đồng bộ danh bạ và không còn tự chặn giờ yên lặng. */
 const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
@@ -35,6 +40,7 @@ const bridge = loadModule('lib/care/bridge.ts')
 const {
   careBridgeSignature, verifyCareBridgeSignature, buildZaloIdempotencyKey,
   canTransitionCommand, decideClaim, isBridgeOnline,
+  isBridgeQuietHours, isQuietHoursExceptionKey,
   CARE_BRIDGE_DAILY_LIMIT,
 } = bridge
 
@@ -130,5 +136,40 @@ ok(read('components/crm/CrmWorkspace.tsx').includes("tab === 'zalo'") && read('c
 ok(read('components/crm/CrmCareToday.tsx').includes('/api/crm/care-zalo/enqueue'), 'hàng đợi cần chăm có nút Gửi qua Zalo')
 const importsZca = (source) => /from\s+['"]zca-js['"]/.test(source) || /require\(\s*['"]zca-js['"]\s*\)/.test(source)
 ok(!importsZca(read('lib/care/bridge.ts')) && !importsZca(read('lib/care/bridge-store.ts')) && !importsZca(read('lib/care/bridge-http.ts')), 'phía website tuyệt đối không import zca-js')
+
+/* 7) Nâng cấp 01/12/2026 — giờ yên lặng + ngoại lệ + nguồn mới */
+const atVn = (isoLocal) => new Date(isoLocal + '+07:00')
+ok(isBridgeQuietHours(atVn('2026-12-03T04:00:00')) === true, '04:00 giờ VN nằm trong giờ yên lặng')
+ok(isBridgeQuietHours(atVn('2026-12-03T06:00:00')) === false, '06:00 giờ VN hết giờ yên lặng')
+ok(isBridgeQuietHours(atVn('2026-12-02T21:59:00')) === false, '21:59 chưa vào giờ yên lặng')
+ok(isBridgeQuietHours(atVn('2026-12-02T22:00:00')) === true, '22:00 bắt đầu giờ yên lặng')
+ok(isBridgeQuietHours(atVn('2026-12-02T12:00:00')) === false, '12:00 trưa không yên lặng')
+ok(isBridgeQuietHours(atVn('2026-12-02T23:30:00')) === true, '23:30 nằm trong giờ yên lặng')
+ok(isQuietHoursExceptionKey('class97-229-2026-12-02-day_close_ok') === true, 'khóa chốt ngày đạt → ngoại lệ giờ yên lặng')
+ok(isQuietHoursExceptionKey('class97-1853-2026-12-02-day_close_missing') === true, 'khóa chốt ngày thiếu → ngoại lệ giờ yên lặng')
+ok(isQuietHoursExceptionKey('class97-group-2026-12-02-group_daily_summary') === true, 'khóa tổng kết nhóm → ngoại lệ giờ yên lặng')
+ok(isQuietHoursExceptionKey('class97-229-2026-12-02-remind_video_1') === false, 'khóa nhắc video ban ngày KHÔNG thuộc ngoại lệ')
+ok(isQuietHoursExceptionKey('class97-229-2026-12-02-announce_zoom_b1') === false, 'khóa thông báo Zoom KHÔNG thuộc ngoại lệ')
+ok(isQuietHoursExceptionKey('care-zalo:manual:229:97:2026-12-02') === false, 'khóa care-zalo thường KHÔNG thuộc ngoại lệ')
+ok(isQuietHoursExceptionKey('class97-229-2026-12-02-day_close_ok:try2') === false, 'khóa thử lại có hậu tố :try2 KHÔNG thuộc ngoại lệ (chỉ khóa gốc)')
+ok(schema.includes('targetZaloUserId') && schema.includes('imageUrl'), 'schema lệnh có targetZaloUserId + imageUrl')
+ok(schema.includes('model ZaloGroupPost'), 'schema có model ZaloGroupPost')
+const upgradeMigration = fs.readdirSync(migrationDir).find((name) => name.includes('care_bridge_upgrade'))
+ok(Boolean(upgradeMigration), 'có thư mục migration nâng cấp cầu nối')
+if (upgradeMigration) {
+  const sql = read('prisma/migrations/' + upgradeMigration + '/migration.sql')
+  ok(sql.includes('CREATE TABLE "ZaloGroupPost"') && sql.includes('"targetZaloUserId"') && sql.includes('"imageUrl"'), 'migration nâng cấp tạo bảng nhóm + 2 cột mới')
+  ok(sql.includes('GRANT ALL PRIVILEGES ON TABLE public."ZaloGroupPost"'), 'migration nâng cấp có GRANT cho bảng nhóm')
+}
+const directoryRoute = read('app/api/care-bridge/directory/route.ts')
+ok(directoryRoute.includes('authorizeBridgeRequest') && directoryRoute.includes('saveBridgeDirectory'), 'route directory qua HMAC + lưu danh bạ')
+ok(read('app/api/care-bridge/commands/report/route.ts').includes('reportGroupPost'), 'route report nhận cả kết quả đăng nhóm')
+const bridgeIndex = read('care-bridge/src/index.js')
+ok(!bridgeIndex.includes('isQuietHours'), 'bridge không còn tự chặn giờ yên lặng (website quyết ở khâu nhả lệnh)')
+ok(bridgeIndex.includes('sendGroupPost') && bridgeIndex.includes('syncDirectory'), 'bridge có đăng nhóm + đồng bộ danh bạ')
+const bridgeZalo = read('care-bridge/src/zalo.js')
+ok(bridgeZalo.includes('sendGroupMessage') && bridgeZalo.includes('listGroupsWithMembers') && bridgeZalo.includes('getGroupMembersInfo'), 'bridge đọc được nhóm + thành viên qua zca-js')
+ok(bridgeZalo.includes('attachments') && bridgeZalo.includes('downloadImageAttachment'), 'bridge gửi được ảnh đính kèm')
+ok(read('care-bridge/src/api-client.js').includes('/api/care-bridge/directory'), 'bridge gọi được route đồng bộ danh bạ')
 
 console.log(`test-care-bridge: ${checks}/${checks} kiểm chứng PASS`)

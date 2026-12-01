@@ -95,6 +95,7 @@ model User {
   zaloCareCommandsAsStudent    ZaloCareCommand[]       @relation("ZaloCareCommandStudent")
   zaloCareCommandsCreated      ZaloCareCommand[]       @relation("ZaloCareCommandCreator")
   zaloCareInbounds             ZaloCareInbound[]       @relation("ZaloCareInboundStudent")
+  zaloGroupPostsCreated        ZaloGroupPost[]         @relation("ZaloGroupPostCreator")
 
   @@index([email])
   @@index([phone])
@@ -443,6 +444,7 @@ model Course {
   careFollowUps               CareFollowUp[]
   zaloCareCommands            ZaloCareCommand[]
   zaloCareInbounds            ZaloCareInbound[]
+  zaloGroupPosts              ZaloGroupPost[]
 
   @@index([teacherId])
 }
@@ -623,7 +625,11 @@ enum ZaloCareCommandStatus {
 /// zca-js tuyệt đối không nhúng vào app Next/Vercel. idempotencyKey duy
 /// nhất toàn hệ thống: cùng học viên/khóa/luật/ngày chỉ sinh 1 lệnh (lần
 /// thử lại sau lỗi dùng hậu tố attempt). Trạng thái HELD = đang bị giữ vì
-/// công tắc tắt khẩn cấp toàn kênh đang bật.
+/// công tắc tắt khẩn cấp toàn kênh đang bật. Nâng cấp 01/12/2026:
+/// targetZaloUserId = Zalo ID đích có sẵn (từ danh sách thành viên nhóm
+/// lớp) — bridge gửi thẳng theo ID này thay vì tra theo số điện thoại;
+/// zaloUserId vẫn là ID người nhận do bridge báo về sau khi gửi.
+/// imageUrl = link ảnh công khai, bridge tải về và đính kèm khi gửi.
 model ZaloCareCommand {
   id             Int                   @id @default(autoincrement())
   studentId      Int
@@ -634,6 +640,8 @@ model ZaloCareCommand {
   idempotencyKey String                @unique
   createdById    Int
   zaloUserId     String?
+  targetZaloUserId String?
+  imageUrl       String?
   claimedAt      DateTime?
   sentAt         DateTime?
   error          String?
@@ -667,6 +675,35 @@ model ZaloCareInbound {
 
   @@index([zaloUserId, createdAt])
   @@index([studentId])
+  @@index([courseId])
+}
+
+/// Care Bridge nâng cấp (01/12/2026) — lệnh đăng 1 tin vào NHÓM Zalo
+/// (tổng kết ngày của lớp) do Care Bridge thực thi: xếp hàng QUEUED,
+/// bridge nhận (IN_FLIGHT) rồi đăng vào nhóm và báo SENT/FAILED, cùng
+/// vòng đời trạng thái với ZaloCareCommand. groupId là mã nhóm Zalo
+/// (thread id), lấy từ danh sách nhóm bridge đồng bộ về. imageUrl là
+/// link ảnh công khai để bridge tải về và đính kèm khi đăng.
+model ZaloGroupPost {
+  id             Int                   @id @default(autoincrement())
+  groupId        String
+  groupName      String?
+  courseId       Int?
+  body           String
+  imageUrl       String?
+  status         ZaloCareCommandStatus @default(QUEUED)
+  idempotencyKey String                @unique
+  createdById    Int
+  zaloMsgId      String?
+  claimedAt      DateTime?
+  sentAt         DateTime?
+  error          String?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  createdBy      User                  @relation("ZaloGroupPostCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  course         Course?               @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
   @@index([courseId])
 }
 

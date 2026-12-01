@@ -9,7 +9,13 @@ import { ZaloConnection } from './zalo.js'
  * Nhiệm vụ: giữ phiên nick Zalo PHỤ, định kỳ hỏi website (API ký HMAC)
  * để lấy lệnh gửi nhắc của Care Engine rồi gửi qua Zalo với nhịp chống
  * khóa nick: giãn cách ngẫu nhiên 10–25 giây/tin (tối thiểu 3 giây,
- * tối đa 20 tin/phút), không gửi trong khung giờ yên lặng 22:00–06:00.
+ * tối đa 20 tin/phút). Giờ yên lặng 22:00–06:00 do WEBSITE quyết ở
+ * khâu nhả lệnh (từ nâng cấp 01/12/2026): bridge hỏi lệnh liên tục,
+ * trong giờ yên lặng website chỉ nhả lệnh kết quả lớp 97 thuộc diện
+ * ngoại lệ (chốt ngày 04:00 + tổng kết nhóm) — bridge không tự chặn
+ * theo giờ nữa. Bridge còn đăng bài vào nhóm lớp theo lệnh, gửi tin
+ * đính kèm ảnh, gửi thẳng theo Zalo ID từ danh sách nhóm, và định kỳ
+ * đồng bộ danh bạ nhóm + thành viên về website.
  * Tin học viên nhắn đến được đẩy ngược về website thành CrmRequest.
  *
  * Chống gửi trùng 2 lớp: website khóa idempotencyKey ở DB + bridge lưu
@@ -26,15 +32,6 @@ const RECONNECT_MAX_MS = 5 * 60_000
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const randomGapMs = () => 10_000 + Math.floor(Math.random() * 15_001) // 10–25 giây
-
-/** Khung giờ yên lặng theo giờ Việt Nam: 22:00 → 06:00 không gửi tin. */
-function isQuietHours(now = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now)
-  const hour = Number(parts.find((p) => p.type === 'hour')?.value || 0)
-  const minute = Number(parts.find((p) => p.type === 'minute')?.value || 0)
-  const total = hour * 60 + minute
-  return total >= 22 * 60 || total < 6 * 60
-}
 
 /* ---------- Danh sách khóa đã gửi (chống trùng phía client) ---------- */
 function loadSentKeys() {
@@ -117,7 +114,12 @@ async function sendOne(command) {
   }
   await waitSendSlot()
   try {
-    const result = await zalo.sendText({ phone: command.phone, body: command.body })
+    const result = await zalo.sendText({
+      phone: command.phone,
+      uid: command.targetZaloUserId || null,
+      body: command.body,
+      imageUrl: command.imageUrl || null,
+    })
     rememberSentKey(command.idempotencyKey)
     await bridgeApi.report({ commandId: command.id, ok: true, zaloUserId: result.zaloUserId })
     console.log(`[care-bridge] Đã gửi lệnh #${command.id} cho học viên #${command.studentId} (${command.studentName}).`)
@@ -128,11 +130,29 @@ async function sendOne(command) {
   }
 }
 
+async function sendGroupPost(post) {
+  if (sentKeys.has(post.idempotencyKey)) {
+    console.log(`[care-bridge] Bài đăng nhóm #${post.id} đã từng đăng (khóa ${post.idempotencyKey}) — báo SENT, không đăng lại.`)
+    await bridgeApi.report({ groupPostId: post.id, ok: true, zaloMsgId: null }).catch(() => undefined)
+    return
+  }
+  await waitSendSlot()
+  try {
+    const result = await zalo.sendGroupMessage({ groupId: post.groupId, body: post.body, imageUrl: post.imageUrl || null })
+    rememberSentKey(post.idempotencyKey)
+    await bridgeApi.report({ groupPostId: post.id, ok: true, zaloMsgId: result.msgId })
+    console.log(`[care-bridge] Đã đăng bài #${post.id} vào nhóm ${post.groupName || post.groupId}.`)
+  } catch (error) {
+    const message = String(error?.message || error).slice(0, 480)
+    console.error(`[care-bridge] Đăng bài nhóm #${post.id} thất bại:`, message)
+    await bridgeApi.report({ groupPostId: post.id, ok: false, error: message }).catch(() => undefined)
+  }
+}
+
 async function claimLoop() {
   for (;;) {
     await sleep(CLAIM_EVERY_MS)
     if (!zalo || sending || killSwitch) continue
-    if (isQuietHours()) continue
     let result
     try {
       result = await bridgeApi.claim(CLAIM_LIMIT)
@@ -141,17 +161,42 @@ async function claimLoop() {
       continue
     }
     if (typeof result?.killSwitch === 'boolean') killSwitch = result.killSwitch
-    if (result?.held || !Array.isArray(result?.commands) || result.commands.length === 0) continue
+    if (result?.held) continue
+    const commands = Array.isArray(result?.commands) ? result.commands : []
+    const groupPosts = Array.isArray(result?.groupPosts) ? result.groupPosts : []
+    if (commands.length === 0 && groupPosts.length === 0) continue
     sending = true
     try {
-      for (const command of result.commands) {
+      const jobs = [
+        ...commands.map((command) => () => sendOne(command)),
+        ...groupPosts.map((post) => () => sendGroupPost(post)),
+      ]
+      for (let i = 0; i < jobs.length; i++) {
         if (killSwitch) break
-        await sendOne(command)
-        if (command !== result.commands[result.commands.length - 1]) await sleep(randomGapMs())
+        await jobs[i]()
+        if (i < jobs.length - 1) await sleep(randomGapMs())
       }
     } finally {
       sending = false
     }
+  }
+}
+
+/* ---------- Đồng bộ danh bạ nhóm về website (để khớp học viên ↔ Zalo ID) ---------- */
+const DIRECTORY_SYNC_MS = 6 * 60 * 60 * 1000
+let directorySyncing = false
+
+async function syncDirectory() {
+  if (!zalo || directorySyncing) return
+  directorySyncing = true
+  try {
+    const groups = await zalo.listGroupsWithMembers()
+    const result = await bridgeApi.directory({ groups })
+    console.log(`[care-bridge] Đã đồng bộ danh bạ nhóm về website: ${result?.groups ?? groups.length} nhóm, ${result?.members ?? 0} thành viên.`)
+  } catch (error) {
+    console.warn('[care-bridge] Đồng bộ danh bạ nhóm thất bại:', error?.message || error)
+  } finally {
+    directorySyncing = false
   }
 }
 
@@ -162,6 +207,7 @@ async function connectZalo() {
   })
   await zalo.connect()
   reconnectAttempts = 0
+  void syncDirectory()
 }
 
 async function scheduleReconnect() {
@@ -188,6 +234,7 @@ async function main() {
   fs.mkdirSync(config.dataDir, { recursive: true })
   void heartbeatLoop()
   void claimLoop()
+  setInterval(() => { void syncDirectory() }, DIRECTORY_SYNC_MS)
   await connectZalo()
 }
 

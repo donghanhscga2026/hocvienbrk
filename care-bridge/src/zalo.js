@@ -9,7 +9,10 @@ import { config } from './config.js'
  * - Đăng nhập bằng phiên đã lưu trong data/session.json; chưa có phiên
  *   thì đăng nhập bằng mã QR (ảnh data/qr.png do máy chủ Zalo tạo).
  * - Nghe tin nhắn đến + sự kiện rớt kết nối để tiến trình chính xử lý.
- * - Gửi tin văn bản tới 1 học viên theo số điện thoại hoặc uid đã biết.
+ * - Gửi tin tới 1 học viên theo số điện thoại hoặc theo uid đã biết
+ *   (uid lấy từ danh sách thành viên nhóm lớp), có thể đính kèm ảnh.
+ * - Đăng tin vào nhóm Zalo và đọc danh sách nhóm + thành viên để
+ *   website lập bảng ánh xạ học viên ↔ Zalo ID (nâng cấp 01/12/2026).
  * Tuyệt đối không dùng file này với nick Zalo chính của giảng viên.
  *
  * Bản sửa 08/11/2026 (từ bản vá pilot đã chạy thật):
@@ -157,12 +160,89 @@ export class ZaloConnection {
     }
   }
 
-  /** Gửi 1 tin văn bản; trả { msgId, zaloUserId } để website ghi nhận. */
-  async sendText({ phone, body }) {
-    const uid = await this.resolveUserId(phone)
-    if (!uid) throw new Error(`Không tìm thấy tài khoản Zalo cho số điện thoại ${phone || '(trống)'} — học viên có thể chưa dùng số này trên Zalo hoặc chưa từng kết bạn/hội thoại với nick trợ lý.`)
-    const result = await this.api.sendMessage(body, uid, ThreadType.User)
+  /** Tải ảnh đính kèm từ link công khai về dạng zca-js nhận được. */
+  async downloadImageAttachment(imageUrl) {
+    const response = await fetch(imageUrl, { signal: AbortSignal.timeout(30_000) })
+    if (!response.ok) throw new Error(`Không tải được ảnh đính kèm (HTTP ${response.status}).`)
+    const data = Buffer.from(await response.arrayBuffer())
+    if (data.length === 0) throw new Error('Ảnh đính kèm rỗng.')
+    if (data.length > 15 * 1024 * 1024) throw new Error('Ảnh đính kèm quá lớn (trên 15MB).')
+    const type = (response.headers.get('content-type') || '').split(';')[0].trim()
+    const ext = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : type === 'image/gif' ? 'gif' : 'jpg'
+    return { data, filename: `care-bridge-image.${ext}`, metadata: { totalSize: data.length } }
+  }
+
+  /** Dựng nội dung gửi: chữ thuần, hoặc chữ + ảnh đính kèm khi lệnh có imageUrl. */
+  async buildContent(body, imageUrl) {
+    if (!imageUrl) return body
+    const attachment = await this.downloadImageAttachment(imageUrl)
+    return { msg: body, attachments: [attachment] }
+  }
+
+  /**
+   * Gửi 1 tin cho học viên; trả { msgId, zaloUserId } để website ghi nhận.
+   * Có uid đích (từ danh sách thành viên nhóm lớp) thì gửi thẳng theo uid,
+   * không tra theo số điện thoại nữa — đường này mở được kênh cho học
+   * viên chưa tra được theo SĐT hoặc bị chặn tin tra theo SĐT.
+   */
+  async sendText({ phone, uid, body, imageUrl }) {
+    const targetUid = uid ? String(uid) : await this.resolveUserId(phone)
+    if (!targetUid) throw new Error(`Không tìm thấy tài khoản Zalo cho số điện thoại ${phone || '(trống)'} — học viên có thể chưa dùng số này trên Zalo hoặc chưa từng kết bạn/hội thoại với nick trợ lý.`)
+    const content = await this.buildContent(body, imageUrl)
+    const result = await this.api.sendMessage(content, targetUid, ThreadType.User)
     const msgId = result?.message?.msgId || result?.msgId || null
-    return { msgId: msgId ? String(msgId) : null, zaloUserId: uid }
+    return { msgId: msgId ? String(msgId) : null, zaloUserId: targetUid }
+  }
+
+  /** Đăng 1 tin vào nhóm Zalo (tổng kết lớp); trả { msgId }. */
+  async sendGroupMessage({ groupId, body, imageUrl }) {
+    if (!groupId) throw new Error('Lệnh đăng nhóm thiếu mã nhóm Zalo.')
+    const content = await this.buildContent(body, imageUrl)
+    const result = await this.api.sendMessage(content, String(groupId), ThreadType.Group)
+    const msgId = result?.message?.msgId || result?.msgId || null
+    return { msgId: msgId ? String(msgId) : null }
+  }
+
+  /**
+   * Đọc toàn bộ nhóm nick phụ đang tham gia + thành viên từng nhóm
+   * (Zalo ID + tên hiển thị) để website lập bảng ánh xạ học viên ↔
+   * Zalo ID. Lỗi ở 1 nhóm chỉ bỏ qua nhóm đó, không chặn các nhóm khác.
+   */
+  async listGroupsWithMembers() {
+    const all = await this.api.getAllGroups()
+    const groupIds = Object.keys(all?.gridVerMap || {})
+    const groups = []
+    for (const groupId of groupIds) {
+      try {
+        const info = await this.api.getGroupInfo(groupId)
+        const g = info?.gridInfoMap?.[groupId]
+        if (!g) continue
+        const memberIds = Array.isArray(g.memberIds) && g.memberIds.length > 0
+          ? g.memberIds.map(String)
+          : (Array.isArray(g.memVerList) ? g.memVerList.map((v) => String(v).split('_')[0]) : [])
+        const profiles = {}
+        for (let i = 0; i < memberIds.length; i += 50) {
+          try {
+            const res = await this.api.getGroupMembersInfo(memberIds.slice(i, i + 50))
+            Object.assign(profiles, res?.profiles || {})
+          } catch {
+            // Bỏ qua cụm thành viên lỗi — vẫn đồng bộ phần còn lại.
+          }
+        }
+        groups.push({
+          groupId: String(groupId),
+          name: g.name || null,
+          totalMember: typeof g.totalMember === 'number' ? g.totalMember : memberIds.length,
+          members: memberIds.map((id) => ({
+            zaloUserId: id,
+            displayName: profiles[id]?.displayName || null,
+            zaloName: profiles[id]?.zaloName || null,
+          })),
+        })
+      } catch (error) {
+        console.warn(`[care-bridge] Không đọc được thông tin nhóm ${groupId}:`, error?.message || error)
+      }
+    }
+    return groups
   }
 }

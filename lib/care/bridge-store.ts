@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import type { Prisma } from '@prisma/client'
 import prisma from '@/lib/prisma'
 import type { CrmActor } from '@/lib/crm/shared'
 import { CrmError } from '@/lib/crm/service'
@@ -6,7 +7,7 @@ import { careScopeCourseIds } from './queue'
 import { vnDateString, vnDayStartUtc } from './rules'
 import {
   CARE_BRIDGE_DAILY_LIMIT, buildZaloIdempotencyKey, canTransitionCommand, decideClaim,
-  isBridgeOnline, type ZaloCommandStatus,
+  isBridgeOnline, isBridgeQuietHours, type ZaloCommandStatus,
 } from './bridge'
 
 /**
@@ -65,12 +66,91 @@ export async function setBridgeKillSwitch(on: boolean): Promise<{ state: BridgeS
     where: { status: on ? 'QUEUED' : 'HELD' },
     data: { status: on ? 'HELD' : 'QUEUED' },
   })
-  return { state, moved: moved.count }
+  const movedPosts = await prisma.zaloGroupPost.updateMany({
+    where: { status: on ? 'QUEUED' : 'HELD' },
+    data: { status: on ? 'HELD' : 'QUEUED' },
+  })
+  return { state, moved: moved.count + movedPosts.count }
 }
 
 /** Nhịp tim từ bridge: ghi mốc + phiên bản, giữ nguyên công tắc khẩn cấp. */
 export async function recordBridgeHeartbeat(version: string | null): Promise<BridgeState> {
   return saveBridgeState({ lastHeartbeatAt: new Date().toISOString(), bridgeVersion: version })
+}
+
+export const BRIDGE_DIRECTORY_KEY = 'care.zaloBridge.directory'
+
+export interface BridgeDirectoryMember {
+  zaloUserId: string
+  displayName: string | null
+  zaloName: string | null
+}
+
+export interface BridgeDirectoryGroup {
+  groupId: string
+  name: string | null
+  totalMember: number | null
+  members: BridgeDirectoryMember[]
+}
+
+export interface BridgeDirectory {
+  syncedAt: string | null
+  groups: BridgeDirectoryGroup[]
+}
+
+const EMPTY_DIRECTORY: BridgeDirectory = { syncedAt: null, groups: [] }
+
+function cleanDirectoryMember(raw: unknown): BridgeDirectoryMember | null {
+  if (!raw || typeof raw !== 'object') return null
+  const m = raw as Record<string, unknown>
+  if (typeof m.zaloUserId !== 'string' || !m.zaloUserId) return null
+  return {
+    zaloUserId: m.zaloUserId.slice(0, 100),
+    displayName: typeof m.displayName === 'string' ? m.displayName.slice(0, 200) : null,
+    zaloName: typeof m.zaloName === 'string' ? m.zaloName.slice(0, 200) : null,
+  }
+}
+
+function cleanDirectoryGroup(raw: unknown): BridgeDirectoryGroup | null {
+  if (!raw || typeof raw !== 'object') return null
+  const g = raw as Record<string, unknown>
+  if (typeof g.groupId !== 'string' || !g.groupId) return null
+  const members = Array.isArray(g.members)
+    ? g.members.map(cleanDirectoryMember).filter((m): m is BridgeDirectoryMember => m !== null).slice(0, 2000)
+    : []
+  return {
+    groupId: g.groupId.slice(0, 100),
+    name: typeof g.name === 'string' ? g.name.slice(0, 300) : null,
+    totalMember: typeof g.totalMember === 'number' && Number.isFinite(g.totalMember) ? Math.max(0, Math.floor(g.totalMember)) : null,
+    members,
+  }
+}
+
+/**
+ * Danh bạ nhóm Zalo do bridge đồng bộ về (nhóm nick phụ đang tham gia +
+ * thành viên từng nhóm): lưu trong SystemConfig như trạng thái bridge.
+ * Đây là căn cứ để khớp học viên với Zalo ID lấy từ nhóm — đường gửi
+ * thẳng theo ID cho học viên chưa tra được theo số điện thoại.
+ */
+export async function saveBridgeDirectory(groups: BridgeDirectoryGroup[]): Promise<{ groups: number; members: number }> {
+  const clean = groups.map(cleanDirectoryGroup).filter((g): g is BridgeDirectoryGroup => g !== null).slice(0, 100)
+  const value = { syncedAt: new Date().toISOString(), groups: clean } as unknown as Prisma.InputJsonValue
+  await prisma.systemConfig.upsert({
+    where: { key: BRIDGE_DIRECTORY_KEY },
+    create: { key: BRIDGE_DIRECTORY_KEY, value },
+    update: { value },
+  })
+  return { groups: clean.length, members: clean.reduce((sum, g) => sum + g.members.length, 0) }
+}
+
+export async function getBridgeDirectory(): Promise<BridgeDirectory> {
+  const row = await prisma.systemConfig.findUnique({ where: { key: BRIDGE_DIRECTORY_KEY } })
+  if (!row || typeof row.value !== 'object' || row.value === null) return { ...EMPTY_DIRECTORY }
+  const value = row.value as Record<string, unknown>
+  const groups = Array.isArray(value.groups)
+    ? value.groups.map(cleanDirectoryGroup).filter((g): g is BridgeDirectoryGroup => g !== null)
+    : []
+  return { syncedAt: typeof value.syncedAt === 'string' ? value.syncedAt : null, groups }
 }
 
 export interface ClaimedCommand {
@@ -79,24 +159,44 @@ export interface ClaimedCommand {
   studentId: number
   studentName: string
   phone: string | null
+  targetZaloUserId: string | null
+  imageUrl: string | null
   courseId: number | null
   ruleId: string | null
   body: string
 }
 
+export interface ClaimedGroupPost {
+  id: number
+  idempotencyKey: string
+  groupId: string
+  groupName: string | null
+  courseId: number | null
+  body: string
+  imageUrl: string | null
+}
+
 export interface ClaimResult {
   held: boolean
-  reason: 'kill-switch' | 'daily-cap' | null
+  reason: 'kill-switch' | 'daily-cap' | 'quiet-hours' | null
   killSwitch: boolean
   sentToday: number
   dailyLimit: number
   commands: ClaimedCommand[]
+  groupPosts: ClaimedGroupPost[]
 }
 
+/** Trần lệnh đăng nhóm trong 1 lượt lấy lệnh — tổng kết lớp chỉ 1 bài/ngày. */
+const GROUP_POST_CLAIM_LIMIT = 5
+
 /**
- * Bridge đến lấy lệnh: tôn trọng công tắc khẩn cấp + trần ngày. Chuyển
- * QUEUED → IN_FLIGHT trong 1 giao dịch có điều kiện trạng thái để 2
- * bridge chạy song song cũng không lấy trùng 1 lệnh.
+ * Bridge đến lấy lệnh: tôn trọng công tắc khẩn cấp + trần ngày + cổng
+ * giờ yên lặng (22:00 → 06:00 giờ VN: chỉ nhả lệnh kết quả lớp 97 thuộc
+ * diện ngoại lệ — day_close/group_daily_summary — mọi lệnh khác giữ tới
+ * 06:00). Chuyển QUEUED → IN_FLIGHT trong 1 giao dịch có điều kiện
+ * trạng thái để 2 bridge chạy song song cũng không lấy trùng 1 lệnh.
+ * Lệnh đăng nhóm đi cùng lượt nhưng không tính vào trần ngày của lệnh
+ * gửi riêng (khối lượng rất nhỏ, tính chất thông báo lớp).
  */
 export async function claimCommands(requestedLimit: number, now = new Date()): Promise<ClaimResult> {
   const state = await getBridgeState()
@@ -106,36 +206,103 @@ export async function claimCommands(requestedLimit: number, now = new Date()): P
   })
   const decision = decideClaim({ killSwitch: state.killSwitch, sentOrInFlightToday: sentToday, requestedLimit })
   if (decision.held || decision.allowed <= 0) {
-    return { held: true, reason: decision.reason, killSwitch: state.killSwitch, sentToday, dailyLimit: CARE_BRIDGE_DAILY_LIMIT, commands: [] }
+    return { held: true, reason: decision.reason, killSwitch: state.killSwitch, sentToday, dailyLimit: CARE_BRIDGE_DAILY_LIMIT, commands: [], groupPosts: [] }
   }
-  const claimed: ClaimedCommand[] = await prisma.$transaction(async (tx) => {
+  const quiet = isBridgeQuietHours(now)
+  // Trong giờ yên lặng, tầng DB lọc sẵn đúng diện ngoại lệ (khóa class97-*
+  // kết thúc bằng hậu tố lệnh kết quả) — isQuietHoursExceptionKey là
+  // nguồn luật duy nhất, bộ lọc dưới đây phải khớp 1-1 với hàm đó.
+  const quietKeyFilter = {
+    OR: [
+      { idempotencyKey: { startsWith: 'class97-', endsWith: '-day_close_ok' } },
+      { idempotencyKey: { startsWith: 'class97-', endsWith: '-day_close_missing' } },
+      { idempotencyKey: { startsWith: 'class97-', endsWith: '-group_daily_summary' } },
+    ],
+  }
+  const claimed = await prisma.$transaction(async (tx) => {
     const queued = await tx.zaloCareCommand.findMany({
-      where: { status: 'QUEUED' },
+      where: quiet ? { status: 'QUEUED', ...quietKeyFilter } : { status: 'QUEUED' },
       orderBy: { createdAt: 'asc' },
       take: decision.allowed,
       select: { id: true },
     })
-    if (queued.length === 0) return []
     const ids = queued.map((q) => q.id)
-    await tx.zaloCareCommand.updateMany({
-      where: { id: { in: ids }, status: 'QUEUED' },
-      data: { status: 'IN_FLIGHT', claimedAt: now },
-    })
-    const rows = await tx.zaloCareCommand.findMany({
-      where: { id: { in: ids }, status: 'IN_FLIGHT', claimedAt: now },
+    let commands: ClaimedCommand[] = []
+    if (ids.length > 0) {
+      await tx.zaloCareCommand.updateMany({
+        where: { id: { in: ids }, status: 'QUEUED' },
+        data: { status: 'IN_FLIGHT', claimedAt: now },
+      })
+      const rows = await tx.zaloCareCommand.findMany({
+        where: { id: { in: ids }, status: 'IN_FLIGHT', claimedAt: now },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true, idempotencyKey: true, studentId: true, courseId: true, ruleId: true, body: true,
+          targetZaloUserId: true, imageUrl: true,
+          student: { select: { name: true, phone: true } },
+        },
+      })
+      commands = rows.map((r) => ({
+        id: r.id, idempotencyKey: r.idempotencyKey, studentId: r.studentId,
+        studentName: r.student.name || `Học viên #${r.studentId}`, phone: r.student.phone,
+        targetZaloUserId: r.targetZaloUserId, imageUrl: r.imageUrl,
+        courseId: r.courseId, ruleId: r.ruleId, body: r.body,
+      }))
+    }
+    const queuedPosts = await tx.zaloGroupPost.findMany({
+      where: quiet ? { status: 'QUEUED', ...quietKeyFilter } : { status: 'QUEUED' },
       orderBy: { createdAt: 'asc' },
-      select: {
-        id: true, idempotencyKey: true, studentId: true, courseId: true, ruleId: true, body: true,
-        student: { select: { name: true, phone: true } },
-      },
+      take: GROUP_POST_CLAIM_LIMIT,
+      select: { id: true },
     })
-    return rows.map((r) => ({
-      id: r.id, idempotencyKey: r.idempotencyKey, studentId: r.studentId,
-      studentName: r.student.name || `Học viên #${r.studentId}`, phone: r.student.phone,
-      courseId: r.courseId, ruleId: r.ruleId, body: r.body,
-    }))
+    const postIds = queuedPosts.map((p) => p.id)
+    let groupPosts: ClaimedGroupPost[] = []
+    if (postIds.length > 0) {
+      await tx.zaloGroupPost.updateMany({
+        where: { id: { in: postIds }, status: 'QUEUED' },
+        data: { status: 'IN_FLIGHT', claimedAt: now },
+      })
+      const postRows = await tx.zaloGroupPost.findMany({
+        where: { id: { in: postIds }, status: 'IN_FLIGHT', claimedAt: now },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, idempotencyKey: true, groupId: true, groupName: true, courseId: true, body: true, imageUrl: true },
+      })
+      groupPosts = postRows.map((p) => ({
+        id: p.id, idempotencyKey: p.idempotencyKey, groupId: p.groupId, groupName: p.groupName,
+        courseId: p.courseId, body: p.body, imageUrl: p.imageUrl,
+      }))
+    }
+    return { commands, groupPosts }
   })
-  return { held: false, reason: null, killSwitch: state.killSwitch, sentToday, dailyLimit: CARE_BRIDGE_DAILY_LIMIT, commands: claimed }
+  if (quiet && claimed.commands.length === 0 && claimed.groupPosts.length === 0) {
+    return { held: true, reason: 'quiet-hours', killSwitch: state.killSwitch, sentToday, dailyLimit: CARE_BRIDGE_DAILY_LIMIT, commands: [], groupPosts: [] }
+  }
+  return { held: false, reason: null, killSwitch: state.killSwitch, sentToday, dailyLimit: CARE_BRIDGE_DAILY_LIMIT, commands: claimed.commands, groupPosts: claimed.groupPosts }
+}
+
+/** Bridge báo kết quả 1 lệnh đăng nhóm: chỉ áp dụng khi lệnh đang IN_FLIGHT. */
+export async function reportGroupPost(input: {
+  groupPostId: number
+  ok: boolean
+  error?: string | null
+  zaloMsgId?: string | null
+}): Promise<{ applied: boolean; status: ZaloCommandStatus | null; reason: string }> {
+  const post = await prisma.zaloGroupPost.findUnique({ where: { id: input.groupPostId }, select: { id: true, status: true } })
+  if (!post) return { applied: false, status: null, reason: 'not-found' }
+  const current = post.status as ZaloCommandStatus
+  const next: ZaloCommandStatus = input.ok ? 'SENT' : 'FAILED'
+  if (!canTransitionCommand(current, next)) return { applied: false, status: current, reason: 'invalid-state' }
+  const updated = await prisma.zaloGroupPost.updateMany({
+    where: { id: input.groupPostId, status: 'IN_FLIGHT' },
+    data: {
+      status: next,
+      sentAt: input.ok ? new Date() : undefined,
+      error: input.ok ? null : (input.error || 'Bridge báo đăng nhóm thất bại.').slice(0, 500),
+      zaloMsgId: input.zaloMsgId ? input.zaloMsgId.slice(0, 100) : undefined,
+    },
+  })
+  if (updated.count === 0) return { applied: false, status: current, reason: 'invalid-state' }
+  return { applied: true, status: next, reason: 'ok' }
 }
 
 /** Bridge báo kết quả 1 lệnh: chỉ áp dụng khi lệnh đang IN_FLIGHT. */
@@ -336,6 +503,15 @@ export interface BridgePanelData {
     id: number; zaloUserId: string; studentId: number | null; studentName: string | null
     courseId: number | null; courseName: string | null; text: string; crmRequestId: string | null; createdAt: string
   }[]
+  groupPosts: {
+    id: number; groupId: string; groupName: string | null; courseId: number | null; courseName: string | null
+    body: string; imageUrl: string | null; status: ZaloCommandStatus; error: string | null
+    createdAt: string; sentAt: string | null
+  }[]
+  directory: {
+    syncedAt: string | null
+    groups: { groupId: string; name: string | null; totalMember: number | null; memberCount: number }[]
+  }
   canControl: boolean
 }
 
@@ -345,7 +521,7 @@ export async function getBridgePanel(actor: CrmActor, now = new Date()): Promise
   const scope = courseIds ? { courseId: { in: courseIds } } : {}
   const state = await getBridgeState()
   const dayStart = vnDayStartUtc(vnDateString(now))
-  const [grouped, sentToday, commandRows, inboundRows] = await Promise.all([
+  const [grouped, sentToday, commandRows, inboundRows, groupPostRows, directory] = await Promise.all([
     prisma.zaloCareCommand.groupBy({ by: ['status'], where: scope, _count: { _all: true } }),
     prisma.zaloCareCommand.count({ where: { ...scope, createdAt: { gte: dayStart }, status: 'SENT' } }),
     prisma.zaloCareCommand.findMany({
@@ -362,6 +538,15 @@ export async function getBridgePanel(actor: CrmActor, now = new Date()): Promise
         student: { select: { name: true } }, course: { select: { name_khoa: true, name_lop: true } },
       },
     }),
+    prisma.zaloGroupPost.findMany({
+      where: scope, orderBy: { createdAt: 'desc' }, take: 20,
+      select: {
+        id: true, groupId: true, groupName: true, courseId: true, body: true, imageUrl: true,
+        status: true, error: true, createdAt: true, sentAt: true,
+        course: { select: { name_khoa: true, name_lop: true } },
+      },
+    }),
+    getBridgeDirectory(),
   ])
   const counts: Record<ZaloCommandStatus, number> = { QUEUED: 0, IN_FLIGHT: 0, SENT: 0, FAILED: 0, HELD: 0, CANCELLED: 0 }
   for (const g of grouped) counts[g.status as ZaloCommandStatus] = g._count._all
@@ -382,6 +567,18 @@ export async function getBridgePanel(actor: CrmActor, now = new Date()): Promise
       courseId: i.courseId, courseName: i.course ? (i.course.name_khoa || i.course.name_lop) : null,
       text: i.text, crmRequestId: i.crmRequestId, createdAt: i.createdAt.toISOString(),
     })),
+    groupPosts: groupPostRows.map((p) => ({
+      id: p.id, groupId: p.groupId, groupName: p.groupName,
+      courseId: p.courseId, courseName: p.course ? (p.course.name_khoa || p.course.name_lop) : null,
+      body: p.body, imageUrl: p.imageUrl, status: p.status as ZaloCommandStatus, error: p.error,
+      createdAt: p.createdAt.toISOString(), sentAt: p.sentAt ? p.sentAt.toISOString() : null,
+    })),
+    directory: {
+      syncedAt: directory.syncedAt,
+      groups: directory.groups.map((g) => ({
+        groupId: g.groupId, name: g.name, totalMember: g.totalMember, memberCount: g.members.length,
+      })),
+    },
     canControl: actor.role === 'ADMIN',
   }
 }
