@@ -3,9 +3,10 @@
 import React from 'react'
 import { useFloatingAssistantOptional } from './AssistantProvider'
 
-// Icon "?" trên header — 2 trạng thái theo trang hiện tại:
-// - Trang CÓ bài hướng dẫn: icon to, nổi bật, có hiệu ứng gây chú ý.
-// - Trang CHƯA có bài: icon nhỏ, màu tối, đứng im.
+// Icon "?" trên header — cùng cỡ với các icon khác trên header (nút 36px,
+// dấu ? 20px) ở cả 2 trạng thái theo trang hiện tại:
+// - Trang CÓ bài hướng dẫn: thêm hiệu ứng gây chú ý (vòng sáng + lật 3D).
+// - Trang CHƯA có bài: màu tối, đứng im.
 export default function AssistantHeaderIcon({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
   const assistant = useFloatingAssistantOptional()
   if (!assistant) return null
@@ -16,7 +17,7 @@ export default function AssistantHeaderIcon({ tone = 'dark' }: { tone?: 'dark' |
     <button
       onClick={() => setIsOpen(true)}
       className={`shrink-0 flex items-center justify-center rounded-lg ${tone === 'light' ? 'hover:bg-brk-background' : 'hover:bg-white/10'} transition-colors overflow-hidden ${hasGuide ? 'header-icon-attention' : ''}`}
-      style={hasGuide ? { width: '42px', height: '42px' } : { width: '34px', height: '34px' }}
+      style={{ width: '36px', height: '36px' }}
       title={hasGuide ? 'Trang này có hướng dẫn — bấm để xem' : 'Trợ lý hướng dẫn'}
       aria-label={hasGuide ? 'Mở trợ lý hướng dẫn (trang này có hướng dẫn)' : 'Mở trợ lý hướng dẫn'}
     >
@@ -33,7 +34,7 @@ export default function AssistantHeaderIcon({ tone = 'dark' }: { tone?: 'dark' |
         </div>
       ) : hasGuide ? (
         <span
-          className="inline-block text-[26px] leading-none"
+          className="inline-block text-[20px] leading-none"
           style={{
             animation: 'headerIcon3d 3s ease-in-out infinite',
             transformStyle: 'preserve-3d',
@@ -45,7 +46,7 @@ export default function AssistantHeaderIcon({ tone = 'dark' }: { tone?: 'dark' |
         </span>
       ) : (
         <span
-          className="inline-block text-[15px] leading-none"
+          className="inline-block text-[20px] leading-none"
           style={{ filter: 'grayscale(1) brightness(0.5)', opacity: 0.6 }}
         >
           ❓

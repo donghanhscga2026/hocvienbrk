@@ -1,10 +1,9 @@
 'use client'
 
-import React, { useState } from 'react'
+import React from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname, useRouter } from 'next/navigation'
-import { useSession } from 'next-auth/react'
 import { Wrench } from 'lucide-react'
 import { useAttentionCycle } from '@/hooks/useAttentionCycle'
 import { AttentionHighlight } from '@/components/ui/attention-highlight'
@@ -16,7 +15,6 @@ import dynamic from 'next/dynamic'
 import { useDomainBrand } from '@/components/website/DomainShell'
 import { useWi300Brand } from '@/components/wi300/Wi300BrandContext'
 
-const ShareModal = dynamic(() => import('@/components/share/ShareModal'), { ssr: false })
 const MbwDashboardPopup = dynamic(() => import('@/components/mbw/MbwDashboardPopup'), { ssr: false })
 
 interface MainHeaderProps {
@@ -33,10 +31,6 @@ export default function MainHeader(props: MainHeaderProps) {
 function PlatformMainHeader({ title, profile }: MainHeaderProps) {
     const pathname = usePathname()
     const router = useRouter()
-    const { data: session } = useSession()
-    const [showShare, setShowShare] = useState(false)
-
-    const userId = session?.user?.id != null ? String(session.user.id) : null
     const rawSiteConfig = profile?.siteConfig && typeof profile.siteConfig === 'object' && !Array.isArray(profile.siteConfig)
         ? profile.siteConfig as Record<string, unknown>
         : {}
@@ -47,7 +41,6 @@ function PlatformMainHeader({ title, profile }: MainHeaderProps) {
         ? rawSiteConfig.modules as Record<string, unknown>
         : {}
     const showTools = rawModules.tools !== false
-    const showAffiliate = rawModules.affiliate !== false
     const brandName = typeof rawBranding.name === 'string' && rawBranding.name.trim()
         ? rawBranding.name.trim()
         : profile?.title || 'MFC'
@@ -90,7 +83,6 @@ function PlatformMainHeader({ title, profile }: MainHeaderProps) {
     const backAttn = getAttnItem('mainheader.back', 'Quay lại')
     const helpAttn = getAttnItem('mainheader.help', 'Trợ giúp')
     const toolsAttn = getAttnItem('mainheader.tools', 'Công cụ & Tiện ích')
-    const shareAttn = getAttnItem('mainheader.share', 'Chia sẻ link')
     const avatarAttn = getAttnItem('mainheader.avatar', 'Cá nhân')
 
     const { getStatus } = useAttentionCycle([
@@ -99,7 +91,6 @@ function PlatformMainHeader({ title, profile }: MainHeaderProps) {
         { id: 'back', tooltip: backAttn.tooltip, visible: showBackButton && backAttn.enabled },
         { id: 'help', tooltip: helpAttn.tooltip, visible: helpAttn.enabled },
         { id: 'tools', tooltip: toolsAttn.tooltip, visible: showTools && toolsAttn.enabled },
-        { id: 'share', tooltip: shareAttn.tooltip, visible: showAffiliate && !!userId && shareAttn.enabled },
         { id: 'avatar', tooltip: avatarAttn.tooltip, visible: avatarAttn.enabled }
     ], { idleDelayMs: attnConfig.idleDelayMs, cycleIntervalMs: attnConfig.cycleIntervalMs })
 
@@ -176,42 +167,12 @@ function PlatformMainHeader({ title, profile }: MainHeaderProps) {
                             </AttentionHighlight>
                         )}
 
-                        {showAffiliate && userId && (
-                            <AttentionHighlight {...getStatus('share')}>
-                                <button
-                                    onClick={() => setShowShare(true)}
-                                    className="shrink-0 transition-opacity hover:opacity-80"
-                                    title="Chia sẻ link affiliate"
-                                >
-                                    <Image
-                                        src="/Share_Link_3d.png"
-                                        alt="Chia sẻ"
-                                        width={36}
-                                        height={36}
-                                        className="object-contain"
-                                        style={{ width: 'auto', height: '32px' }}
-                                    />
-                                </button>
-                            </AttentionHighlight>
-                        )}
-
                         <AttentionHighlight {...getStatus('avatar')}>
                             <UserMenu />
                         </AttentionHighlight>
                     </div>
                 </div>
             </header>
-
-            {showShare && (
-                <ShareModal
-                    isOpen={showShare}
-                    onClose={() => setShowShare(false)}
-                    course={{ id_khoa: '', name_lop: 'Trang cá nhân - Cộng đồng MFC' }}
-                    affiliateCode={userId}
-                    profileSlug={profile?.slug || null}
-                    shareType="header"
-                />
-            )}
 
             <MbwDashboardPopup />
         </>
