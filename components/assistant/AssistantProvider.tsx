@@ -4,7 +4,6 @@ import React, { createContext, useContext, useState, useCallback, useEffect, typ
 import { usePathname } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import AssistantPopup from './AssistantPopup'
-import AssistantFab from './AssistantFab'
 
 export type DisplayMode = 'icon' | 'avatar'
 
@@ -65,6 +64,12 @@ export function useFloatingAssistant() {
   const ctx = useContext(AssistantContext)
   if (!ctx) throw new Error('useFloatingAssistant must be used within AssistantProvider')
   return ctx
+}
+
+// Bản không ném lỗi: dùng cho các thành phần header có thể được render độc lập
+// (ngoài AssistantProvider) — không có provider thì coi như không có trợ lý.
+export function useFloatingAssistantOptional() {
+  return useContext(AssistantContext)
 }
 
 export function AssistantProvider({ children, toastEnabled = true }: { children: ReactNode; toastEnabled?: boolean }) {
@@ -141,7 +146,6 @@ export function AssistantProvider({ children, toastEnabled = true }: { children:
       activeTab, setActiveTab, showToast, dismissToast,
     }}>
       {children}
-      {hasGuide && !isOpen && <AssistantFab onOpen={() => setIsOpen(true)} />}
       {toastEnabled && showToast && hasGuide && (
         <AssistantToast
           guideData={guideData}
