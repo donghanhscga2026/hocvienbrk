@@ -191,7 +191,7 @@ async function run(){
     }
   }
   const learningShell=renderToStaticMarkup(React.createElement(Shell,{...shellProps,path:'/courses/1/learn'},'Player'))
-  ok(learningShell.includes('data-website-learning="true"') && !learningShell.includes('<footer'),'Learning shell reserves viewport for navigation and player')
+  ok(learningShell.includes('data-website-learning="true"') && learningShell.includes('Thanh tính năng') && !learningShell.includes('Liên kết chân trang'),'Learning shell keeps viewport for player with shared feature footer only')
 
   const accessApi=load('app/api/websites/access/route')
   const accessPost=async(body,hostname='giautoandien.io.vn',origin='https://'+hostname)=>accessApi.POST(req(body,hostname,origin))

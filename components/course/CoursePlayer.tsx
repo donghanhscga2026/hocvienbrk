@@ -660,7 +660,7 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
                                 )}
                             </div>
 
-                            <nav className="h-[calc(3.5rem_+_env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-zinc-900 website:bg-brk-surface border-t border-zinc-800 website:border-brk-outline flex fixed bottom-0 left-0 right-0 z-[60]">
+                            <nav className="h-[calc(3.5rem_+_env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-zinc-900 website:bg-brk-surface border-t border-zinc-800 website:border-brk-outline flex fixed bottom-0 website:bottom-[calc(4rem_+_env(safe-area-inset-bottom))] left-0 right-0 z-[60]">
                                 {[
                                     { id: 'list', icon: ListVideo, label: 'Danh sách' },
                                     { id: 'content', icon: FileText, label: 'Nội dung' },
