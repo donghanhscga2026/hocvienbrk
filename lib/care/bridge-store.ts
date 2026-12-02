@@ -191,9 +191,10 @@ const GROUP_POST_CLAIM_LIMIT = 5
 
 /**
  * Bridge đến lấy lệnh: tôn trọng công tắc khẩn cấp + trần ngày + cổng
- * giờ yên lặng (22:00 → 06:00 giờ VN: chỉ nhả lệnh kết quả lớp 97 thuộc
- * diện ngoại lệ — day_close/group_daily_summary — mọi lệnh khác giữ tới
- * 06:00). Chuyển QUEUED → IN_FLIGHT trong 1 giao dịch có điều kiện
+ * giờ yên lặng (22:00 → 06:00 giờ VN: chỉ nhả lệnh lớp 97 thuộc diện
+ * ngoại lệ — lệnh kết quả day_close/group_daily_summary và lệnh trả
+ * lời học viên chứa "-reply_" — mọi lệnh khác giữ tới 06:00). Chuyển
+ * QUEUED → IN_FLIGHT trong 1 giao dịch có điều kiện
  * trạng thái để 2 bridge chạy song song cũng không lấy trùng 1 lệnh.
  * Lệnh đăng nhóm đi cùng lượt nhưng không tính vào trần ngày của lệnh
  * gửi riêng (khối lượng rất nhỏ, tính chất thông báo lớp).
@@ -210,13 +211,15 @@ export async function claimCommands(requestedLimit: number, now = new Date()): P
   }
   const quiet = isBridgeQuietHours(now)
   // Trong giờ yên lặng, tầng DB lọc sẵn đúng diện ngoại lệ (khóa class97-*
-  // kết thúc bằng hậu tố lệnh kết quả) — isQuietHoursExceptionKey là
-  // nguồn luật duy nhất, bộ lọc dưới đây phải khớp 1-1 với hàm đó.
+  // kết thúc bằng hậu tố lệnh kết quả, hoặc chứa đoạn "-reply_" của lệnh
+  // trả lời học viên 24/24) — isQuietHoursExceptionKey là nguồn luật duy
+  // nhất, bộ lọc dưới đây phải khớp 1-1 với hàm đó.
   const quietKeyFilter = {
     OR: [
       { idempotencyKey: { startsWith: 'class97-', endsWith: '-day_close_ok' } },
       { idempotencyKey: { startsWith: 'class97-', endsWith: '-day_close_missing' } },
       { idempotencyKey: { startsWith: 'class97-', endsWith: '-group_daily_summary' } },
+      { idempotencyKey: { startsWith: 'class97-', contains: '-reply_' } },
     ],
   }
   const claimed = await prisma.$transaction(async (tx) => {
