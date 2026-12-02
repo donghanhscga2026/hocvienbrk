@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react'
 import {
     RotateCcw, CheckCircle, List, ChevronLeft, ChevronRight,
-    Play, CheckCircle2, X, FileText, Clock, Loader2, PlayCircle, SkipBack, SkipForward, Maximize2
+    Play, CheckCircle2, X, FileText, Clock, Loader2, PlayCircle, SkipBack, SkipForward, Maximize2, Minimize2
 } from 'lucide-react'
 import { cn } from "@/lib/utils"
 import { detectVideoSource, isYouTube, VideoSource } from '@/lib/video-sources'
@@ -630,14 +630,15 @@ const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function Vid
                 // loại, để không xô lệch bố cục các phần khác đã canh sẵn xung quanh.
                 // Nội dung text/docs dài hơn khung thì tự cuộn BÊN TRONG khung đó
                 // (đã có overflow-y-auto/iframe riêng), không phải mở rộng khung ra.
-                isFullscreen ? "fixed inset-0 z-[9999] flex flex-col" : "w-full aspect-video"
+                isFullscreen ? "relative flex-1 min-h-0 flex flex-col" : "w-full aspect-video"
             )}>
                 {currentItem?.type === 'video' ? renderVideo() : renderNonVideo()}
 
-                {/* Toàn màn hình thì khung video CHÍNH LÀ toàn bộ viewport (fixed
-                    inset-0) — không có khái niệm "dưới khung" nữa nên vẫn phải hiện
-                    đè lên trên như cũ. Chỉ khi KHÔNG toàn màn hình mới tách hẳn panel
-                    ra ngoài, xuống dưới khung (xem khối bên dưới). */}
+                {/* Toàn màn hình: khung video chiếm phần còn lại của cột flex
+                    (phía trên thanh điều khiển) để thanh điều khiển luôn hiện —
+                    trước đây khung là fixed inset-0 phủ kín cả thanh điều khiển
+                    nên nút thu nhỏ bị che, không thoát được trên điện thoại.
+                    Panel danh sách vẫn hiện đè lên trên khung như cũ. */}
                 {isFullscreen && showPlaylist && (
                     <div className="absolute inset-x-0 top-0 z-50 max-h-[70vh] flex flex-col bg-white text-gray-900 rounded-b-2xl shadow-2xl animate-in slide-in-from-top duration-300">
                         {renderPlaylistPanelBody()}
@@ -694,8 +695,8 @@ const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function Vid
                 <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                     <button onClick={handlePrev} className="p-1.5 sm:p-2 bg-zinc-800 hover:bg-orange-500 text-zinc-300 hover:text-white rounded-lg transition-all border border-zinc-600 active:scale-90"><SkipBack className="w-3.5 h-3.5 sm:w-4 h-4" /></button>
                     <button onClick={handleNext} className="p-1.5 sm:p-2 bg-zinc-800 hover:bg-orange-500 text-zinc-300 hover:text-white rounded-lg transition-all border border-zinc-600 active:scale-90"><SkipForward className="w-3.5 h-3.5 sm:w-4 h-4" /></button>
-                    <button onClick={toggleFullScreen} className="p-1.5 sm:p-2 bg-orange-500/20 hover:bg-orange-500 text-orange-400 hover:text-white rounded-lg transition-all border border-orange-400/30 active:scale-90 ml-1" title="Xem toàn màn hình">
-                        <Maximize2 className="w-3.5 h-3.5 sm:w-4 h-4" />
+                    <button onClick={toggleFullScreen} className="p-1.5 sm:p-2 bg-orange-500/20 hover:bg-orange-500 text-orange-400 hover:text-white rounded-lg transition-all border border-orange-400/30 active:scale-90 ml-1" title={isFullscreen ? 'Thu nhỏ' : 'Xem toàn màn hình'} aria-label={isFullscreen ? 'Thu nhỏ' : 'Xem toàn màn hình'}>
+                        {isFullscreen ? <Minimize2 className="w-3.5 h-3.5 sm:w-4 h-4" /> : <Maximize2 className="w-3.5 h-3.5 sm:w-4 h-4" />}
                     </button>
                 </div>
             </div>

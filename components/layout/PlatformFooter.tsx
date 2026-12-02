@@ -2,18 +2,28 @@
 
 import React, { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
+import { useSession } from 'next-auth/react'
+import dynamic from 'next/dynamic'
 import { useFooterConfig } from '@/components/footer/useFooterConfig'
 import type { FooterContextKey } from '@/lib/footer-config'
 
+const ShareModal = dynamic(() => import('@/components/share/ShareModal'), { ssr: false })
+
 // Footer điều khiển cố định của nhánh nền tảng mặc định (vd giautoandien.io.vn).
 // Bộ nút + thứ tự lấy từ cấu hình quản trị (Phần B GĐ2, /api/footer-config);
-// danh mục nút không trùng MainHeader (đã có menu/chuông/icon ❓/tài khoản).
+// màu sắc dùng token brk theo theme giống MainHeader cho đồng bộ.
+// Nút Chia sẻ gánh luôn tính năng chia sẻ link affiliate (trước nằm ở icon
+// trên header, đã ẩn khỏi header): đã đăng nhập thì mở hộp thoại chia sẻ
+// affiliate, chưa đăng nhập thì chia sẻ link trang hiện tại như cũ.
 // Ẩn ở khu quản trị và trang xác thực (đã có khung tác vụ riêng).
 const HIDDEN_PREFIXES = ['/tools', '/admin', '/management', '/login', '/register', '/forgot-password']
 
 export default function PlatformFooter() {
   const pathname = usePathname() || '/'
   const [copied, setCopied] = useState(false)
+  const [showShare, setShowShare] = useState(false)
+  const { data: session } = useSession()
+  const userId = session?.user?.id != null ? String(session.user.id) : null
   const { config, buttonsFor } = useFooterConfig('platform')
 
   const learning = /^\/(?:courses|khoa-hoc)\/[^/]+\/learn\/?$/.test(pathname)
@@ -33,6 +43,11 @@ export default function PlatformFooter() {
   if (!visible || buttons.length === 0) return null
 
   const share = async () => {
+    // Đã đăng nhập: mở hộp thoại chia sẻ link affiliate (gộp từ header xuống).
+    if (userId) {
+      setShowShare(true)
+      return
+    }
     const url = window.location.href
     try {
       if (navigator.share) {
@@ -50,13 +65,13 @@ export default function PlatformFooter() {
   }
 
   const btn =
-    'flex min-h-10 flex-1 sm:flex-none flex-row items-center justify-center gap-1.5 rounded-xl px-3 text-xs sm:text-sm font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-900/5 dark:hover:bg-white/10 transition-colors'
+    'flex min-h-10 flex-1 sm:flex-none flex-row items-center justify-center gap-1.5 rounded-xl px-3 text-xs sm:text-sm font-semibold text-brk-on-surface/75 hover:bg-brk-background hover:text-brk-on-surface transition-colors'
 
   const renderButton = (id: string) => {
     switch (id) {
       case 'enroll':
         return (
-          <a key={id} href={`${pathname.replace(/\/$/, '')}/learn`} className={`${btn} flex-[1.5] bg-orange-500 text-white hover:bg-orange-600 sm:flex-none sm:px-6 dark:text-white`}>
+          <a key={id} href={`${pathname.replace(/\/$/, '')}/learn`} className={`${btn} flex-[1.5] bg-brk-primary text-brk-on-primary hover:opacity-90 sm:flex-none sm:px-6`}>
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg>
             <span>Vào học</span>
           </a>
@@ -92,10 +107,21 @@ export default function PlatformFooter() {
   }
 
   return (
-    <footer className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95" aria-label="Thanh tính năng">
-      <div className="mx-auto flex max-w-7xl items-stretch justify-around gap-1 px-2 py-1.5 sm:justify-center sm:gap-2">
-        {buttons.map(renderButton)}
-      </div>
-    </footer>
+    <>
+      <footer className="fixed inset-x-0 bottom-0 z-30 border-t border-brk-outline bg-brk-surface/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(0,0,0,0.15)] backdrop-blur" aria-label="Thanh tính năng">
+        <div className="mx-auto flex max-w-7xl items-stretch justify-around gap-1 px-2 py-1.5 sm:justify-center sm:gap-2">
+          {buttons.map(renderButton)}
+        </div>
+      </footer>
+      {showShare && (
+        <ShareModal
+          isOpen={showShare}
+          onClose={() => setShowShare(false)}
+          course={{ id_khoa: '', name_lop: 'Trang cá nhân - Cộng đồng MFC' }}
+          affiliateCode={userId}
+          shareType="header"
+        />
+      )}
+    </>
   )
 }

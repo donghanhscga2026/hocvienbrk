@@ -75,9 +75,9 @@ export default function AppFooter({
         return (
           <button key={id} type="button" onClick={() => assistant.setIsOpen(true)} className={`${btn} ${hasGuide ? 'app-footer-attention' : ''}`}>
             {hasGuide ? (
-              <span className="inline-block text-[22px] leading-none app-footer-flip" aria-hidden="true">❓</span>
+              <span className="inline-block text-[20px] leading-none app-footer-flip" aria-hidden="true">❓</span>
             ) : (
-              <span className="inline-block text-[15px] leading-none" style={{ filter: 'grayscale(1) brightness(0.5)', opacity: 0.6 }} aria-hidden="true">❓</span>
+              <span className="inline-block text-[20px] leading-none" style={{ filter: 'grayscale(1) brightness(0.5)', opacity: 0.6 }} aria-hidden="true">❓</span>
             )}
             <span>Trợ lý</span>
           </button>
