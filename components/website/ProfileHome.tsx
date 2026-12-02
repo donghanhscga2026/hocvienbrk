@@ -11,6 +11,8 @@ import {getHeroMessageForProfile} from '@/app/actions/message-actions'
 import {getRoadmapPoints} from '@/app/actions/roadmap-actions'
 import {getCourseWhereForProfile,getSiteRuntimeConfig} from '@/lib/site-profile/config'
 import type {DomainModules} from '@/lib/website/domain-shared'
+import {getHomepageSectionsConfig} from '@/lib/homepage-sections-server'
+import {groupHomepageCourses, summarizeLessonProgress} from '@/lib/homepage-grouping'
 
 /** Giữ mẫu trang cá nhân hiện có; domain chỉ đọc dữ liệu thuộc website, không dùng dữ liệu dự phòng. */
 export default async function ProfileHome({profile,customDomain=false,modules}:{profile:any;customDomain?:boolean;modules?:DomainModules}) {
@@ -55,7 +57,8 @@ export default async function ProfileHome({profile,customDomain=false,modules}:{
                     hiddenFromGifts: true,
                     payment: { select: { id: true, status: true, proofImage: true, qrCodeUrl: true, transferContent: true, amount: true, bankName: true, accountNumber: true } },
                     course: { select: { _count: { select: { lessons: true } } } },
-                    _count: { select: { lessonProgress: { where: { status: 'COMPLETED' } } } }
+                    _count: { select: { lessonProgress: { where: { status: 'COMPLETED' } } } },
+                    lessonProgress: { select: { updatedAt: true, assignment: true } }
                 }
             })
             : [],
@@ -71,6 +74,8 @@ export default async function ProfileHome({profile,customDomain=false,modules}:{
         enrollmentId?: number
         payment?: { id: number; status: string; proofImage?: string | null }
         hiddenFromGifts: boolean
+        lastStudiedAt: Date | string | null
+        hasAssignment: boolean
     }> = {}
 
     enrollments.forEach((e: any) => {
@@ -79,6 +84,7 @@ export default async function ProfileHome({profile,customDomain=false,modules}:{
                 myCourseIds.add(e.courseId)
             }
         }
+        const progressSummary = summarizeLessonProgress(e.lessonProgress || [])
         enrollmentsMap[e.courseId] = {
             status: e.status,
             startedAt: e.startedAt,
@@ -86,49 +92,17 @@ export default async function ProfileHome({profile,customDomain=false,modules}:{
             totalLessons: e.course?._count?.lessons || 0,
             enrollmentId: e.id,
             payment: e.payment,
-            hiddenFromGifts: e.hiddenFromGifts || false
+            hiddenFromGifts: e.hiddenFromGifts || false,
+            lastStudiedAt: progressSummary.lastStudiedAt,
+            hasAssignment: progressSummary.hasAssignment
         }
     })
 
-    // Page sections share the public catalog, even for an enrolled viewer.
-    // Hidden enrolled courses remain available in the separate personal space.
-    const myCourses = catalogCourses.filter((c: any) => myCourseIds.has(c.id))
-
-    // Tách active vs completed
-    const myActiveCourses = myCourses
-        .filter((c: any) => enrollmentsMap[c.id]?.status === 'ACTIVE')
-        .sort((a: any, b: any) => {
-            const dateA = enrollmentsMap[a.id]?.startedAt ? new Date(enrollmentsMap[a.id].startedAt!).getTime() : 0
-            const dateB = enrollmentsMap[b.id]?.startedAt ? new Date(enrollmentsMap[b.id].startedAt!).getTime() : 0
-            return dateB - dateA
-        })
-    const myCompletedCourses = myCourses
-        .filter((c: any) => enrollmentsMap[c.id]?.status === 'COMPLETED')
-
-    const otherCourses = catalogCourses.filter((c: any) => !myCourseIds.has(c.id))
-
-    const groupedOtherCourses = otherCourses.reduce((acc: any[], course: any) => {
-        const category = course.courseCategory?.name || course.category || "Khác"
-        const existingGroup = acc.find(g => g.category === category)
-        if (existingGroup) {
-            existingGroup.courses.push(course)
-        } else {
-            acc.push({ category, courses: [course] })
-        }
-        return acc
-    }, []).sort((a: any, b: any) => {
-        const orderA = a.courses[0]?.courseCategory?.order ?? 0
-        const orderB = b.courses[0]?.courseCategory?.order ?? 0
-        return orderA - orderB
-    })
-
-    // Sort courses trong mỗi category: pin ASC → createdAt DESC
-    groupedOtherCourses.forEach((g: any) => {
-        g.courses.sort((a: any, b: any) => {
-            if (a.pin !== b.pin) return a.pin - b.pin
-            return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        })
-    })
+    // Phan nhom dung chung voi trang nen tang (lib/homepage-grouping) theo
+    // cau hinh Admin — gom ca gift/latest nhu trang nen tang.
+    const sectionsConfig = await getHomepageSectionsConfig()
+    const { myActiveCourses, myCompletedCourses, giftCourses, latestCourses, groupedOtherCourses } =
+        groupHomepageCourses(catalogCourses as any[], myCourseIds, enrollmentsMap, sectionsConfig)
 
     const userName = userRecord?.name ?? null
     const userId = userRecord?.id ?? null
@@ -169,6 +143,9 @@ export default async function ProfileHome({profile,customDomain=false,modules}:{
                 myActiveCourses={myActiveCourses}
                 myCompletedCourses={myCompletedCourses}
                 groupedOtherCourses={groupedOtherCourses}
+                giftCourses={giftCourses}
+                latestCourses={latestCourses}
+                sectionsConfig={sectionsConfig}
                 posts={posts}
                 session={session}
                 enrollmentsMap={enrollmentsMap}

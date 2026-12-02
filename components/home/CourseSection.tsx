@@ -15,6 +15,7 @@ interface CourseCategoryGroupProps {
     darkMode?: boolean
     profileSlug?: string | null
     showAllCourses?: boolean
+    perCategory?: number
 }
 
 function CourseCategoryGroup({
@@ -26,12 +27,13 @@ function CourseCategoryGroup({
     userId,
     darkMode = false,
     profileSlug = null,
-    showAllCourses = false
+    showAllCourses = false,
+    perCategory = 3
 }: CourseCategoryGroupProps) {
     const { isExpanded, countdown, handleActivity, setIsExpanded } = useExpandWithCountdown(10)
     const groupRef = React.useRef<HTMLDivElement>(null)
 
-    const displayCount = showAllCourses ? (courses?.length || 0) : 3
+    const displayCount = showAllCourses ? (courses?.length || 0) : perCategory
     const visibleCourses = isExpanded ? courses : courses.slice(0, displayCount)
     const hasMore = courses.length > displayCount
 
@@ -121,6 +123,7 @@ interface CourseSectionProps {
     accentColor?: string
     profileSlug?: string | null
     showAllCourses?: boolean
+    perCategory?: number
 }
 
 export default function CourseSection({
@@ -135,7 +138,8 @@ export default function CourseSection({
     darkMode = false,
     accentColor = 'bg-blue-600',
     profileSlug = null,
-    showAllCourses = false
+    showAllCourses = false,
+    perCategory = 3
 }: CourseSectionProps) {
     const { isExpanded, countdown, handleActivity, setIsExpanded } = useExpandWithCountdown(10)
 
@@ -163,6 +167,7 @@ export default function CourseSection({
                             darkMode={darkMode}
                             profileSlug={profileSlug}
                             showAllCourses={showAllCourses}
+                            perCategory={perCategory}
                         />
                     ))}
                 </div>

@@ -20,6 +20,8 @@ import Wi300Home from '@/components/wi300/Wi300Home'
 import Wi300PublicHome from '@/components/wi300/Wi300PublicHome'
 import { pageMetadata } from '@/lib/wi300/website-config'
 import { notFound } from 'next/navigation'
+import { getHomepageSectionsConfig } from '@/lib/homepage-sections-server'
+import { groupHomepageCourses, summarizeLessonProgress } from '@/lib/homepage-grouping'
 
 const getHomepageLanding = cache(async (landingId?: number, landingSlug?: string) => {
   if (!landingId && !landingSlug) return null
@@ -119,7 +121,8 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
     message,
     userRecord,
     enrollments,
-    roadmapPoints
+    roadmapPoints,
+    sectionsConfig
   ] = await Promise.all([
     getCoursesForProfile(safeProfile),
     getSurveyForProfile(safeProfile),
@@ -142,11 +145,13 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
             hiddenFromGifts: true,
             payment: { select: { id: true, status: true, proofImage: true, qrCodeUrl: true, transferContent: true, amount: true, bankName: true, accountNumber: true } },
             course: { select: { _count: { select: { lessons: true } } } },
-            _count: { select: { lessonProgress: { where: { status: 'COMPLETED' } } } }
+            _count: { select: { lessonProgress: { where: { status: 'COMPLETED' } } } },
+            lessonProgress: { select: { updatedAt: true, assignment: true } }
           }
         }), [])
       : [],
-    runtimeConfig.modules.roadmap ? safeQuery(getRoadmapPoints(), []) : []
+    runtimeConfig.modules.roadmap ? safeQuery(getRoadmapPoints(), []) : [],
+    getHomepageSectionsConfig()
   ])
 
   // Xử lý enrollments map an toàn
@@ -160,6 +165,7 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
           myCourseIds.add(e.courseId)
         }
       }
+      const progressSummary = summarizeLessonProgress(e.lessonProgress || [])
       enrollmentsMap[e.courseId] = {
         status: e.status,
         startedAt: e.startedAt,
@@ -167,70 +173,17 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
         totalLessons: e.course?._count?.lessons || 0,
         enrollmentId: e.id,
         payment: e.payment,
-        hiddenFromGifts: e.hiddenFromGifts || false
+        hiddenFromGifts: e.hiddenFromGifts || false,
+        lastStudiedAt: progressSummary.lastStudiedAt,
+        hasAssignment: progressSummary.hasAssignment
       }
     })
   }
 
-  // Phân loại courses an toàn
+  // Phân nhóm courses dùng chung (lib/homepage-grouping) theo cấu hình Admin.
   const safeCourses = Array.isArray(courses) ? courses : []
-  const myCourses = safeCourses.filter((c: any) => myCourseIds.has(c.id))
-
-  // Tách active vs completed — ACTIVE hiện trước, COMPLETED ẩn (xem thêm mới hiện)
-  const myActiveCourses = myCourses
-    .filter((c: any) => enrollmentsMap[c.id]?.status === 'ACTIVE')
-    .sort((a: any, b: any) => {
-      const dateA = enrollmentsMap[a.id]?.startedAt ? new Date(enrollmentsMap[a.id].startedAt).getTime() : 0
-      const dateB = enrollmentsMap[b.id]?.startedAt ? new Date(enrollmentsMap[b.id].startedAt).getTime() : 0
-      return dateB - dateA // Gnearest first
-    })
-  const myCompletedCourses = myCourses
-    .filter((c: any) => enrollmentsMap[c.id]?.status === 'COMPLETED')
-
-  const otherCourses = safeCourses.filter((c: any) => !myCourseIds.has(c.id))
-
-  const giftCourses = otherCourses
-    .filter((c: any) => c.pin != null && c.pin > 0)
-    .sort((a: any, b: any) => a.pin - b.pin)
-    .slice(0, 3)
-
-  const giftCourseIds = new Set<number>(giftCourses.map((c: any) => c.id))
-
-  const latestCourses = otherCourses
-    .filter((c: any) => !giftCourseIds.has(c.id))
-    .sort((a: any, b: any) => {
-      const dateA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0
-      const dateB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0
-      return dateB - dateA
-    })
-    .slice(0, 3)
-
-  const latestCourseIds = new Set<number>(latestCourses.map((c: any) => c.id))
-
-  const availableCourses = otherCourses.filter((c: any) => !giftCourseIds.has(c.id) && !latestCourseIds.has(c.id))
-
-  const groupedOtherCourses = availableCourses.reduce((acc: any[], course: any) => {
-    const category = course.courseCategory?.name || course.category || "Khác"
-    const existingGroup = acc.find(g => g.category === category)
-    if (existingGroup) {
-      existingGroup.courses.push(course)
-    } else {
-      acc.push({ category, courses: [course] })
-    }
-    return acc
-  }, []).sort((a: any, b: any) => {
-    const orderA = a.courses[0]?.courseCategory?.order ?? 0
-    const orderB = b.courses[0]?.courseCategory?.order ?? 0
-    return orderA - orderB
-  })
-
-  // Sort courses trong mỗi category: pin ASC → createdAt DESC
-  groupedOtherCourses.forEach((g: any) => {
-    g.courses.sort((a: any, b: any) => {
-      if (a.pin !== b.pin) return a.pin - b.pin
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    })
-  })
+  const { myActiveCourses, myCompletedCourses, giftCourses, latestCourses, groupedOtherCourses } =
+    groupHomepageCourses(safeCourses, myCourseIds, enrollmentsMap, sectionsConfig)
 
   return (
     <main className="min-h-screen" style={{
@@ -257,6 +210,7 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
           groupedOtherCourses={groupedOtherCourses}
           giftCourses={giftCourses}
           latestCourses={latestCourses}
+          sectionsConfig={sectionsConfig}
           posts={posts || []}
           session={session}
           enrollmentsMap={enrollmentsMap}
