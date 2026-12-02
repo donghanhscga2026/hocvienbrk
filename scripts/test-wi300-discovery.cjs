@@ -34,25 +34,20 @@ async function run() {
   global.clearTimeout = () => {}
   const Assistant = load('components/assistant/AssistantProvider.tsx', {
     'next/navigation': { usePathname: () => '/' },
+    'next-auth/react': { useSession: () => ({ data: null }) },
     './AssistantPopup': { __esModule: true, default: () => React.createElement('div', null, 'Popup') },
   }).AssistantProvider
   const root = createRoot(document.getElementById('root'))
   try {
-    await act(async () => root.render(React.createElement(Assistant, { toastEnabled: false }, 'WI300')))
-    assert.equal(scheduled.filter(timer => timer.delay === 2000).length, 0, 'WI300 không hẹn mở thông báo')
-    assert.doesNotMatch(document.body.textContent, /Trang này có hướng dẫn/)
-    await act(async () => root.render(React.createElement(Assistant, { toastEnabled: true }, 'Legacy')))
-    const timer = scheduled.find(timer => timer.delay === 2000)
-    assert.ok(timer, 'Web cũ vẫn hẹn mở hướng dẫn')
-    await act(async () => timer.callback())
-    assert.match(document.body.textContent, /Trang này có hướng dẫn/)
-    await act(async () => root.render(React.createElement(Assistant, { toastEnabled: false }, 'WI300')))
-    assert.doesNotMatch(document.body.textContent, /Trang này có hướng dẫn/, 'Tắt cả thông báo đang mở')
+    await act(async () => root.render(React.createElement(Assistant, null, 'WI300')))
+    assert.equal(scheduled.filter(timer => timer.delay === 2000).length, 0, 'Không còn hẹn mở thông báo hướng dẫn')
+    for (const timer of scheduled.splice(0)) await act(async () => timer.callback())
+    assert.doesNotMatch(document.body.textContent, /Trang này có hướng dẫn/, 'Không còn thông báo hướng dẫn ở mọi trang')
     await act(async () => root.unmount())
   } finally {
     Object.assign(global, saved)
     dom.window.close()
   }
-  console.log('WI300 discovery: default layout scope, auth metadata and WI300-only toast suppression passed.')
+  console.log('WI300 discovery: default layout scope, auth metadata and assistant toast removal passed.')
 }
 run().catch(error => { console.error(error); process.exitCode = 1 })
