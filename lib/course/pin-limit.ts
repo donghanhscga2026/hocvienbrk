@@ -1,6 +1,7 @@
 import prisma from '@/lib/prisma'
 
-export const MAX_PINNED_COURSES = 3
+// Bang gioi han toi da cua cau hinh nhom Qua tang tu trai tim (3|6|9).
+export const MAX_PINNED_COURSES = 9
 
 export const PIN_LIMIT_ERROR = `Chỉ được ghim tối đa ${MAX_PINNED_COURSES} khóa học. Vui lòng bỏ ghim một khóa trước khi ghim khóa khác.`
 

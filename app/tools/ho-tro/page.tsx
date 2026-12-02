@@ -6,10 +6,11 @@ import MainHeader from '@/components/layout/MainHeader'
 import AccountAssistantTab from './AccountAssistantTab'
 import AssistantGuideTab from './AssistantGuideTab'
 import FooterButtonsTab from './FooterButtonsTab'
+import HomepageSectionsTab from './HomepageSectionsTab'
 
 export default function HoTroPage() {
   const { data: session, status } = useSession()
-  const [tab, setTab] = useState<'account-assistant' | 'assistant-guide' | 'footer-buttons'>('account-assistant')
+  const [tab, setTab] = useState<'account-assistant' | 'assistant-guide' | 'footer-buttons' | 'homepage-sections'>('account-assistant')
 
   const isAdmin = session?.user?.role === 'ADMIN'
 
@@ -62,9 +63,17 @@ export default function HoTroPage() {
         >
           📱 Thanh tính năng
         </button>
+        <button
+          onClick={() => setTab('homepage-sections')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            tab === 'homepage-sections' ? 'bg-black text-yellow-400 shadow-sm' : 'text-gray-400 hover:text-gray-700 hover:bg-gray-100'
+          }`}
+        >
+          🏠 Nhóm trang chủ
+        </button>
       </div>
 
-      {tab === 'account-assistant' ? <AccountAssistantTab /> : tab === 'assistant-guide' ? <AssistantGuideTab /> : <FooterButtonsTab />}
+      {tab === 'account-assistant' ? <AccountAssistantTab /> : tab === 'assistant-guide' ? <AssistantGuideTab /> : tab === 'footer-buttons' ? <FooterButtonsTab /> : <HomepageSectionsTab />}
     </div>
   )
 }
