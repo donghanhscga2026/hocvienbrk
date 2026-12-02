@@ -66,6 +66,12 @@ export function useFloatingAssistant() {
   return ctx
 }
 
+// Bản không ném lỗi: dùng cho các thành phần header có thể được render độc lập
+// (ngoài AssistantProvider) — không có provider thì coi như không có trợ lý.
+export function useFloatingAssistantOptional() {
+  return useContext(AssistantContext)
+}
+
 export function AssistantProvider({ children, toastEnabled = true }: { children: ReactNode; toastEnabled?: boolean }) {
   const pathname = usePathname()
   const { data: session } = useSession()

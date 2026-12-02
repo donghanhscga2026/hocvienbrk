@@ -1,10 +1,12 @@
 'use client'
 
 import React from 'react'
-import { useFloatingAssistant } from './AssistantProvider'
+import { useFloatingAssistantOptional } from './AssistantProvider'
 
 export default function AssistantHeaderIcon({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
-  const { setIsOpen, displayMode, guideData } = useFloatingAssistant()
+  const assistant = useFloatingAssistantOptional()
+  if (!assistant) return null
+  const { setIsOpen, displayMode, guideData } = assistant
 
   return (
     <button
