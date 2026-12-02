@@ -25,6 +25,11 @@
   --color-brk-surface-dark: color-mix(in srgb, var(--color-surface, #ffffff) 90%, black);
 }
 @custom-variant website (&:where([data-website-theme], [data-website-theme] *));
+@custom-variant domain (&:where([data-website-shell], [data-website-shell] *));
+@custom-variant platform (&:where([data-platform-shell], [data-platform-shell] *));
+
+/* Chừa khoảng đáy cho footer điều khiển cố định của nhánh nền tảng. */
+body.has-platform-footer { padding-bottom: calc(4rem + env(safe-area-inset-bottom)); }
 
 html[data-website-theme] body {
   background: var(--color-background);
