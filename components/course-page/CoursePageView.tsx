@@ -83,7 +83,10 @@ export default function CoursePageView({
   // ── Passive polling when payment modal is NOT open (background check) ────
   React.useEffect(() => {
     if (!course?.id || hasActivated || isEnrolled || showRegistration) return
+    // [Tối ưu Vercel] 20 giây thay vì 10 giây + bỏ qua khi tab ẩn: giảm số lần
+    // gọi server action nền cho khách đang xem trang khóa học (đồng bộ PR #198).
     const interval = setInterval(async () => {
+      if (document.hidden) return
       try {
         const res = await checkEnrollmentStatusAction(course.id)
         if (res.status === 'ACTIVE') {
@@ -92,7 +95,7 @@ export default function CoursePageView({
           router.refresh()
         }
       } catch {}
-    }, 10_000)
+    }, 20_000)
     const timeout = setTimeout(() => clearInterval(interval), 20 * 60 * 1000)
     return () => { clearInterval(interval); clearTimeout(timeout) }
   }, [course?.id, hasActivated, isEnrolled, showRegistration, router])
