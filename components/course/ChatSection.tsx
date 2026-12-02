@@ -523,74 +523,12 @@ function ChatSection({ lessonId, session }: ChatSectionProps) {
                 </h3>
             </div>
 
-            <div ref={chatScrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 py-3 custom-scrollbar">
-                {loading ? (
-                    <div className="flex flex-col items-center justify-center py-12 gap-3">
-                        <Loader2 className="h-6 w-6 animate-spin text-yellow-400 website:text-brk-accent" />
-                        <span className="text-xs text-zinc-400 website:text-brk-muted">Đang tải nội dung...</span>
-                    </div>
-                ) : optimisticComments.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-12 text-center">
-                        <div className="w-12 h-12 rounded-full bg-zinc-900 website:bg-brk-surface flex items-center justify-center mb-3">
-                            <MessageCircle className="h-6 w-6 text-zinc-600 website:text-brk-muted" />
-                        </div>
-                        <p className="text-zinc-300 website:text-brk-on-surface text-sm font-medium">Chưa có bình luận nào</p>
-                        <p className="text-zinc-400 website:text-brk-muted text-xs mt-1">Hãy là người đầu tiên bắt đầu cuộc trò chuyện!</p>
-                    </div>
-                ) : (
-                    <>
-                    {topLevelComments.map(comment => (
-                        <div key={comment.id}>
-                            <CommentItem
-                                comment={comment}
-                                onReply={session?.user ? handleReplyClick : undefined}
-                                isOwner={currentUserId != null && comment.userId === currentUserId}
-                                isBeingEdited={editingId === comment.id}
-                                onStartEdit={handleStartEdit}
-                            />
-                            {repliesByParent[String(comment.id)]?.length > 0 && (
-                                <div className="ml-11 pl-3 border-l-2 border-zinc-800 website:border-brk-outline -mt-1">
-                                    {repliesByParent[String(comment.id)].map(reply => (
-                                        <CommentItem
-                                            key={reply.id}
-                                            comment={reply}
-                                            isReply
-                                            onReply={session?.user ? handleReplyClick : undefined}
-                                            isOwner={currentUserId != null && reply.userId === currentUserId}
-                                            isBeingEdited={editingId === reply.id}
-                                            onStartEdit={handleStartEdit}
-                                        />
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    ))}
-                    {/* Mặc định mới nhất ở TRÊN — "Xem thêm" nối thêm bình luận CŨ HƠN nên
-                        đặt ở CUỐI, đúng vị trí sau khi đã xem hết các thread đang hiển thị. */}
-                    {loadedTopLevel < totalTopLevel && (
-                        <div className="flex justify-center mt-2 mb-2">
-                            <button
-                                type="button"
-                                onClick={handleLoadMoreComments}
-                                disabled={loadingMore}
-                                className="flex items-center gap-2 text-xs font-semibold text-zinc-300 website:text-brk-on-surface hover:text-yellow-400 website:hover:text-brk-accent bg-zinc-800/60 website:bg-brk-surface/60 hover:bg-zinc-800 website:hover:bg-brk-surface px-4 py-2 rounded-full transition-colors disabled:opacity-50"
-                            >
-                                {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                Xem thêm bình luận khác ({totalTopLevel - loadedTopLevel})
-                            </button>
-                        </div>
-                    )}
-                    </>
-                )}
-                <div className="h-4" />
-            </div>
-
             {/* KHÔNG dùng backdrop-blur (backdrop-filter) trên div này — vẫn giữ
                 thói quen tránh filter/transform trên các div tổ tiên của ô soạn
                 thảo, dù giờ ô mở rộng dùng position:absolute (neo theo div gốc
                 "relative" của ChatSection, không còn position:fixed theo viewport
                 như trước) nên rủi ro containing-block bị đổi đã giảm nhiều. */}
-            <div className="shrink-0 border-t border-zinc-800 website:border-brk-outline bg-zinc-900/90 website:bg-brk-surface/90 p-3">
+            <div className="shrink-0 border-b border-zinc-800 website:border-brk-outline bg-zinc-900/90 website:bg-brk-surface/90 p-3">
                 {session?.user ? (
                     <>
                     <input
@@ -841,6 +779,69 @@ function ChatSection({ lessonId, session }: ChatSectionProps) {
                     </div>
                 )}
             </div>
+
+            <div ref={chatScrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 py-3 custom-scrollbar">
+                {loading ? (
+                    <div className="flex flex-col items-center justify-center py-12 gap-3">
+                        <Loader2 className="h-6 w-6 animate-spin text-yellow-400 website:text-brk-accent" />
+                        <span className="text-xs text-zinc-400 website:text-brk-muted">Đang tải nội dung...</span>
+                    </div>
+                ) : optimisticComments.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-12 text-center">
+                        <div className="w-12 h-12 rounded-full bg-zinc-900 website:bg-brk-surface flex items-center justify-center mb-3">
+                            <MessageCircle className="h-6 w-6 text-zinc-600 website:text-brk-muted" />
+                        </div>
+                        <p className="text-zinc-300 website:text-brk-on-surface text-sm font-medium">Chưa có bình luận nào</p>
+                        <p className="text-zinc-400 website:text-brk-muted text-xs mt-1">Hãy là người đầu tiên bắt đầu cuộc trò chuyện!</p>
+                    </div>
+                ) : (
+                    <>
+                    {topLevelComments.map(comment => (
+                        <div key={comment.id}>
+                            <CommentItem
+                                comment={comment}
+                                onReply={session?.user ? handleReplyClick : undefined}
+                                isOwner={currentUserId != null && comment.userId === currentUserId}
+                                isBeingEdited={editingId === comment.id}
+                                onStartEdit={handleStartEdit}
+                            />
+                            {repliesByParent[String(comment.id)]?.length > 0 && (
+                                <div className="ml-11 pl-3 border-l-2 border-zinc-800 website:border-brk-outline -mt-1">
+                                    {repliesByParent[String(comment.id)].map(reply => (
+                                        <CommentItem
+                                            key={reply.id}
+                                            comment={reply}
+                                            isReply
+                                            onReply={session?.user ? handleReplyClick : undefined}
+                                            isOwner={currentUserId != null && reply.userId === currentUserId}
+                                            isBeingEdited={editingId === reply.id}
+                                            onStartEdit={handleStartEdit}
+                                        />
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                    {/* Mặc định mới nhất ở TRÊN — "Xem thêm" nối thêm bình luận CŨ HƠN nên
+                        đặt ở CUỐI, đúng vị trí sau khi đã xem hết các thread đang hiển thị. */}
+                    {loadedTopLevel < totalTopLevel && (
+                        <div className="flex justify-center mt-2 mb-2">
+                            <button
+                                type="button"
+                                onClick={handleLoadMoreComments}
+                                disabled={loadingMore}
+                                className="flex items-center gap-2 text-xs font-semibold text-zinc-300 website:text-brk-on-surface hover:text-yellow-400 website:hover:text-brk-accent bg-zinc-800/60 website:bg-brk-surface/60 hover:bg-zinc-800 website:hover:bg-brk-surface px-4 py-2 rounded-full transition-colors disabled:opacity-50"
+                            >
+                                {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                Xem thêm bình luận khác ({totalTopLevel - loadedTopLevel})
+                            </button>
+                        </div>
+                    )}
+                    </>
+                )}
+                <div className="h-4" />
+            </div>
+
         </div>
     )
 }
