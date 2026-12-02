@@ -141,7 +141,9 @@ export default function CourseLandingTemplate({
     // có link nhóm Zalo cần khách bấm vào trước khi đóng).
     useEffect(() => {
         if (!course?.id || hasActivated || isEnrolled || showRegistration) return
+        // [Tối ưu Vercel] 20 giây thay vì 10 giây + bỏ qua khi tab ẩn (đồng bộ PR #198).
         const interval = setInterval(async () => {
+            if (document.hidden) return
             try {
                 const res = await checkEnrollmentStatusAction(course.id)
                 if (res.status === 'ACTIVE' && !hasActivated) {
@@ -151,7 +153,7 @@ export default function CourseLandingTemplate({
                     router.refresh()
                 }
             } catch { }
-        }, 10_000)
+        }, 20_000)
         const timeout = setTimeout(() => clearInterval(interval), 20 * 60 * 1000)
         return () => { clearInterval(interval); clearTimeout(timeout) }
     }, [course?.id, hasActivated, isEnrolled, showRegistration])
