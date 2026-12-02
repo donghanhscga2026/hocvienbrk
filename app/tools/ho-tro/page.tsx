@@ -5,10 +5,11 @@ import { useSession } from 'next-auth/react'
 import MainHeader from '@/components/layout/MainHeader'
 import AccountAssistantTab from './AccountAssistantTab'
 import AssistantGuideTab from './AssistantGuideTab'
+import FooterButtonsTab from './FooterButtonsTab'
 
 export default function HoTroPage() {
   const { data: session, status } = useSession()
-  const [tab, setTab] = useState<'account-assistant' | 'assistant-guide'>('account-assistant')
+  const [tab, setTab] = useState<'account-assistant' | 'assistant-guide' | 'footer-buttons'>('account-assistant')
 
   const isAdmin = session?.user?.role === 'ADMIN'
 
@@ -53,9 +54,17 @@ export default function HoTroPage() {
         >
           🧭 Trợ lý ảo
         </button>
+        <button
+          onClick={() => setTab('footer-buttons')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            tab === 'footer-buttons' ? 'bg-black text-yellow-400 shadow-sm' : 'text-gray-400 hover:text-gray-700 hover:bg-gray-100'
+          }`}
+        >
+          📱 Thanh tính năng
+        </button>
       </div>
 
-      {tab === 'account-assistant' ? <AccountAssistantTab /> : <AssistantGuideTab />}
+      {tab === 'account-assistant' ? <AccountAssistantTab /> : tab === 'assistant-guide' ? <AssistantGuideTab /> : <FooterButtonsTab />}
     </div>
   )
 }
