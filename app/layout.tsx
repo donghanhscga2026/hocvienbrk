@@ -17,6 +17,7 @@ import { headers } from 'next/headers'
 import { domainContext } from '@/lib/website/domain-context'
 import { domainWebsite } from '@/lib/website/presentation-server'
 import DomainShell from '@/components/website/DomainShell'
+import PlatformFooter from '@/components/layout/PlatformFooter'
 import {pageSlugSchema} from '@/lib/website/pages'
 import ImportedPage from '@/components/website/ImportedPage'
 import { DEFAULT_ATTENTION_CONFIG } from '@/lib/attention-highlight-types'
@@ -210,6 +211,7 @@ export default async function RootLayout({
       <body
         className={`${beVietnamPro.variable} antialiased`}
         suppressHydrationWarning
+        data-platform-shell
       >
         <Script
           id="theme-initializer"
@@ -222,6 +224,7 @@ export default async function RootLayout({
           {runtimeConfig?.modules.affiliate !== false && <AffiliateTracker />}
           <AccountAssistantTrigger />
           </PwaInstallProvider>
+          <PlatformFooter />
         </Providers>
         {runtimeConfig?.modules.surveys !== false && <PendingSurveyHandler />}
       </body>
