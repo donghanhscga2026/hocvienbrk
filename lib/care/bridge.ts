@@ -138,14 +138,21 @@ export function isBridgeQuietHours(now: Date): boolean {
 const QUIET_EXCEPTION_SUFFIXES = ['-day_close_ok', '-day_close_missing', '-group_daily_summary']
 
 /**
- * Lệnh được xả trong giờ yên lặng (lệnh của giảng viên 01/12/2026):
- * CHỈ các lệnh kết quả lớp 97 — chốt ngày day_close_ok/day_close_missing
- * và tin tổng kết nhóm group_daily_summary, nhận diện qua khóa chống
- * trùng "class97-..." do phía điều phối lớp sinh. Mọi lệnh khác (kể cả
- * lệnh nhắc lớp 97 ban ngày) vẫn bị giữ tới 06:00.
+ * Lệnh được xả trong giờ yên lặng, nhận diện qua khóa chống trùng
+ * "class97-..." do phía điều phối lớp sinh. Hai diện ngoại lệ:
+ * 1. Lệnh kết quả lớp 97 (lệnh của giảng viên 01/12/2026): chốt ngày
+ *    day_close_ok/day_close_missing và tin tổng kết nhóm
+ *    group_daily_summary (khóa kết thúc bằng các hậu tố này).
+ * 2. Lệnh TRẢ LỜI học viên (thầy duyệt 02/12/2026 — tầng trả lời tự
+ *    động 24/24): học viên nhắn trước, trợ lý hồi âm thì gửi ngay kể
+ *    cả trong giờ yên lặng; khóa chứa đoạn "-reply_" (ví dụ
+ *    "class97-<id>-<ngày>-reply_inbound<số>" / "-reply_group<số>").
+ * Mọi lệnh khác (kể cả lệnh nhắc chủ động của lớp 97) vẫn bị giữ
+ * tới 06:00.
  */
 export function isQuietHoursExceptionKey(idempotencyKey: string): boolean {
   if (!idempotencyKey.startsWith('class97-')) return false
+  if (idempotencyKey.includes('-reply_')) return true
   return QUIET_EXCEPTION_SUFFIXES.some((suffix) => idempotencyKey.endsWith(suffix))
 }
 
