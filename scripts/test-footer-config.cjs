@@ -21,8 +21,8 @@ assert.deepEqual(footerButtonsFor(DEFAULT_FOOTER_CONFIG, 'platform', 'general'),
 assert.deepEqual(footerButtonsFor(DEFAULT_FOOTER_CONFIG, 'domain', 'general'), ['assistant', 'share', 'toTop'])
 assert.deepEqual(footerButtonsFor(DEFAULT_FOOTER_CONFIG, 'platform', 'courseDetail'), ['enroll', 'share'])
 assert.deepEqual(footerButtonsFor(DEFAULT_FOOTER_CONFIG, 'domain', 'courseDetail'), ['enroll', 'share', 'assistant'])
-assert.deepEqual(footerButtonsFor(DEFAULT_FOOTER_CONFIG, 'platform', 'learn'), ['share'])
-assert.deepEqual(footerButtonsFor(DEFAULT_FOOTER_CONFIG, 'domain', 'learn'), ['assistant', 'share'])
+assert.deepEqual(footerButtonsFor(DEFAULT_FOOTER_CONFIG, 'platform', 'learn'), ['care', 'share'])
+assert.deepEqual(footerButtonsFor(DEFAULT_FOOTER_CONFIG, 'domain', 'learn'), ['assistant', 'care', 'share'])
 
 // 2. Dữ liệu rác -> rơi về mặc định từng phần.
 assert.deepEqual(sanitizeFooterConfig(null), DEFAULT_FOOTER_CONFIG)

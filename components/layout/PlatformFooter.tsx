@@ -50,7 +50,7 @@ export default function PlatformFooter() {
   }
 
   const btn =
-    'flex min-h-12 flex-1 sm:flex-none flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl px-3 text-[11px] sm:text-sm font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-900/5 dark:hover:bg-white/10 transition-colors'
+    'flex min-h-10 flex-1 sm:flex-none flex-row items-center justify-center gap-1.5 rounded-xl px-3 text-xs sm:text-sm font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-900/5 dark:hover:bg-white/10 transition-colors'
 
   const renderButton = (id: string) => {
     switch (id) {
@@ -60,6 +60,13 @@ export default function PlatformFooter() {
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg>
             <span>Vào học</span>
           </a>
+        )
+      case 'care':
+        return (
+          <button key={id} type="button" onClick={() => window.dispatchEvent(new CustomEvent('care-qa:open'))} className={btn}>
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5Z" /><path d="M9.6 9.2a2.5 2.5 0 1 1 3.3 2.4c-.7.3-.9.8-.9 1.6" /><circle cx="12" cy="16.6" r="0.5" fill="currentColor" stroke="none" /></svg>
+            <span>Hỏi đáp</span>
+          </button>
         )
       case 'share':
         return (
@@ -86,7 +93,7 @@ export default function PlatformFooter() {
 
   return (
     <footer className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95" aria-label="Thanh tính năng">
-      <div className="mx-auto flex max-w-7xl items-stretch justify-around gap-1 px-2 py-2 sm:justify-center sm:gap-2">
+      <div className="mx-auto flex max-w-7xl items-stretch justify-around gap-1 px-2 py-1.5 sm:justify-center sm:gap-2">
         {buttons.map(renderButton)}
       </div>
     </footer>
