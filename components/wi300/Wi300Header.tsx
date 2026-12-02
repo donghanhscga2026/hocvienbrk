@@ -10,6 +10,7 @@ import { BookOpen, BriefcaseBusiness, ChevronDown, Home, LayoutGrid, LogOut, Men
 import { useWi300Brand } from './Wi300BrandContext'
 import { signOutPushCleanup } from '@/lib/web-push-client'
 import NotificationBell from '@/components/notifications/NotificationBell'
+import AssistantHeaderIcon from '@/components/assistant/AssistantHeaderIcon'
 import Wi300SpaceMenu from './Wi300SpaceMenu'
 import { InstallAppButton } from '@/components/pwa/PwaInstallProvider'
 import { useMbwDashboard } from '@/components/mbw/MbwDashboardContext'
@@ -63,6 +64,7 @@ export default function Wi300Header() {
       </nav>
       <div className="flex shrink-0 items-center justify-end gap-0.5 sm:gap-2">
         <button type="button" aria-label="Menu điều hướng" aria-expanded={menuOpen} aria-controls="wi300-mobile-menu" onClick={() => setMenuOpen(value => !value)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl hover:bg-brk-background lg:hidden">{menuOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}</button>
+        <AssistantHeaderIcon tone="light" />
         {status !== 'loading' && <Wi300SpaceMenu role={session?.user?.role || 'guest'} actorKey={userId} route={path} onOpen={closeAccount} />}
         {/* Cụm hành động nhanh cạnh avatar; không gọi API chia sẻ cho tới khi mở. */}
         {userId != null && <><button type="button" aria-label="Chia sẻ link affiliate" title="Chia sẻ link affiliate" onClick={() => setShowShare(true)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl hover:bg-brk-background"><Image src="/Share_Link_3d.png" alt="" width={32} height={32} /></button><NotificationBell /></>}

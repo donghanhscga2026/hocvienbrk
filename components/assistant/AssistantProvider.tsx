@@ -4,7 +4,6 @@ import React, { createContext, useContext, useState, useCallback, useEffect, typ
 import { usePathname } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import AssistantPopup from './AssistantPopup'
-import AssistantFab from './AssistantFab'
 
 export type DisplayMode = 'icon' | 'avatar'
 
@@ -141,7 +140,6 @@ export function AssistantProvider({ children, toastEnabled = true }: { children:
       activeTab, setActiveTab, showToast, dismissToast,
     }}>
       {children}
-      {hasGuide && !isOpen && <AssistantFab onOpen={() => setIsOpen(true)} />}
       {toastEnabled && showToast && hasGuide && (
         <AssistantToast
           guideData={guideData}

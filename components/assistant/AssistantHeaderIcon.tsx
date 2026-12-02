@@ -3,13 +3,13 @@
 import React from 'react'
 import { useFloatingAssistant } from './AssistantProvider'
 
-export default function AssistantHeaderIcon() {
+export default function AssistantHeaderIcon({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
   const { setIsOpen, displayMode, guideData } = useFloatingAssistant()
 
   return (
     <button
       onClick={() => setIsOpen(true)}
-      className="shrink-0 flex items-center justify-center rounded-lg hover:bg-white/10 transition-colors overflow-hidden"
+      className={`shrink-0 flex items-center justify-center rounded-lg ${tone === 'light' ? 'hover:bg-brk-background' : 'hover:bg-white/10'} transition-colors overflow-hidden`}
       style={{ width: '36px', height: '36px' }}
       title="Trợ lý ảo"
     >
