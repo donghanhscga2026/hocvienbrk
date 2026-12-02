@@ -89,7 +89,7 @@ export default function CareQaWidget({ courseId, lessonId }: { courseId: number;
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed bottom-5 right-5 z-40 inline-flex min-h-12 items-center gap-2 rounded-full bg-violet-600 px-4 text-sm font-semibold text-white shadow-lg transition hover:bg-violet-500"
+        className="fixed bottom-5 website:bottom-[calc(8.25rem_+_2*env(safe-area-inset-bottom))] right-5 z-40 inline-flex min-h-12 items-center gap-2 rounded-full bg-violet-600 px-4 text-sm font-semibold text-white shadow-lg transition hover:bg-violet-500"
       >
         <MessageCircleQuestion size={19} /> Hỏi trợ lý khóa học
       </button>
@@ -99,7 +99,7 @@ export default function CareQaWidget({ courseId, lessonId }: { courseId: number;
   return (
     <section
       aria-label="Hỏi đáp trợ lý khóa học"
-      className="fixed bottom-5 right-5 z-40 flex max-h-[70vh] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200"
+      className="fixed bottom-5 website:bottom-[calc(8.25rem_+_2*env(safe-area-inset-bottom))] right-5 z-40 flex max-h-[70vh] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200"
     >
       <header className="flex items-center justify-between gap-2 bg-violet-600 px-4 py-3 text-white">
         <p className="flex items-center gap-2 text-sm font-semibold">
