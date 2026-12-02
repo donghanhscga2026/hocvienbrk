@@ -472,7 +472,7 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
                 <CrmRequestButton key={currentLessonId} courseId={course.id} courseTitle={course.name_lop} lessonId={currentLessonId} lessonTitle={currentLesson?.title} signedIn={!!session?.user} learning compact />
             </header>
 
-            <div className={`flex flex-1 min-h-0 ${website ? '' : 'pt-[calc(3.5rem_+_env(safe-area-inset-top))]'} ${isMobile ? 'pb-[calc(3.5rem_+_env(safe-area-inset-bottom))]' : ''}`}>
+            <div className={`flex flex-1 min-h-0 ${website ? '' : 'pt-[calc(3.5rem_+_env(safe-area-inset-top))]'} ${isMobile ? 'pb-[calc(3.5rem_+_env(safe-area-inset-bottom))] platform:pb-[calc(6.75rem_+_2*env(safe-area-inset-bottom))]' : ''}`}>
                 {!isMobile && (
                     <LessonSidebar
                         lessons={course.lessons}
@@ -660,7 +660,7 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
                                 )}
                             </div>
 
-                            <nav className="h-[calc(3.5rem_+_env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-zinc-900 website:bg-brk-surface border-t border-zinc-800 website:border-brk-outline flex fixed bottom-0 domain:bottom-[calc(4rem_+_env(safe-area-inset-bottom))] platform:bottom-[calc(4rem_+_env(safe-area-inset-bottom))] left-0 right-0 z-[60]">
+                            <nav className="h-[calc(3.5rem_+_env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-zinc-900 website:bg-brk-surface border-t border-zinc-800 website:border-brk-outline flex fixed bottom-0 domain:bottom-[calc(3.25rem_+_env(safe-area-inset-bottom))] platform:bottom-[calc(3.25rem_+_env(safe-area-inset-bottom))] left-0 right-0 z-[60]">
                                 {[
                                     { id: 'list', icon: ListVideo, label: 'Danh sách' },
                                     { id: 'content', icon: FileText, label: 'Nội dung' },

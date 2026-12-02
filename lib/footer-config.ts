@@ -16,6 +16,7 @@ export interface FooterButtonDef {
 export const FOOTER_BUTTONS: FooterButtonDef[] = [
   { id: 'enroll', label: 'Vào học', branches: ['platform', 'domain'], contexts: ['courseDetail'] },
   { id: 'assistant', label: 'Trợ lý', branches: ['domain'], contexts: ['general', 'courseDetail', 'learn'] },
+  { id: 'care', label: 'Hỏi đáp', branches: ['platform', 'domain'], contexts: ['learn'] },
   { id: 'share', label: 'Chia sẻ', branches: ['platform', 'domain'], contexts: ['general', 'courseDetail', 'learn'] },
   { id: 'toTop', label: 'Lên đầu trang', branches: ['platform', 'domain'], contexts: ['general'] },
 ]
@@ -36,7 +37,7 @@ export const DEFAULT_FOOTER_CONFIG: FooterConfig = {
   contexts: {
     general: ['assistant', 'share', 'toTop'],
     courseDetail: ['enroll', 'share', 'assistant'],
-    learn: ['assistant', 'share'],
+    learn: ['assistant', 'care', 'share'],
   },
 }
 
