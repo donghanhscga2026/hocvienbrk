@@ -103,7 +103,7 @@ function HomePageContent({
     let activated = false
     // [Tối ưu Vercel] Kiểm tra mỗi 20 giây thay vì 10 giây: giảm một nửa số lần gọi server action khi chờ kích hoạt.
     const interval = setInterval(async () => {
-      if (activated) return
+      if (activated || document.hidden) return
       try {
         const res = await checkEnrollmentStatusAction(courseToPay.id)
         if (res.status === 'ACTIVE' && !activated) {

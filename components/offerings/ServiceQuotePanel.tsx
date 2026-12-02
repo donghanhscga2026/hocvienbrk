@@ -38,7 +38,8 @@ export default function ServiceQuotePanel({ requestId, staff }: { requestId: str
   useEffect(() => {
     if (!awaitingPayment) return
     const controller = new AbortController()
-    const timer = setInterval(() => { void read(controller.signal).then(setData).catch(() => {}) }, 15000)
+    // [Tối ưu Vercel] Bỏ qua lượt tải lại khi tab ẩn, giữ nguyên nhịp 15 giây khi đang xem.
+    const timer = setInterval(() => { if (!document.hidden) void read(controller.signal).then(setData).catch(() => {}) }, 15000)
     return () => { clearInterval(timer); controller.abort() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, awaitingPayment])

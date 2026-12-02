@@ -96,6 +96,7 @@ function HomeContent({ brand, courses, enrollments, userId, userPhone, loggedIn,
     let cancelled = false
     // [Tối ưu Vercel] Kiểm tra mỗi 20 giây thay vì 10 giây: giảm một nửa số lần gọi server action khi chờ kích hoạt.
     const interval = window.setInterval(async () => {
+      if (document.hidden) return
       try {
         const result = await checkEnrollmentStatusAction(paymentCourseId)
         if (!cancelled && result.status === 'ACTIVE') window.location.reload()

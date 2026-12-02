@@ -179,11 +179,13 @@ export default function RegistrationFlowModal({
     }
   }, [enrollment, enrolling, course.id, course.phi_coc, useVoucher, voucherAmountToUse, useVndWallet, vndBalance, onEnrolled, useVoucherBenefit, selectedVoucherId, benefitDue, selectedAttach, attachTotal])
 
-  // Poll every 10s for payment verification (only when active)
+  // Poll every 20s for payment verification (only when active)
+  // [Tối ưu Vercel] 20 giây thay vì 10 giây + bỏ qua khi tab ẩn (đồng bộ PR #198).
   useEffect(() => {
     if (!pollingActive || hasActivated) return
 
     pollingRef.current = setInterval(async () => {
+      if (document.hidden) return
       try {
         const res = await checkEnrollmentStatusAction(course.id)
         if (res.status === 'ACTIVE') {
@@ -194,7 +196,7 @@ export default function RegistrationFlowModal({
           setStep('thankyou')
         }
       } catch {}
-    }, 10_000)
+    }, 20_000)
 
     // Stop after 30 minutes
     const timeout = setTimeout(() => {
