@@ -18,7 +18,7 @@ interface AdminCourse {
   updatedAt?: string
 }
 
-// Quan tri 4 nhom khoa hoc trang chu. Mot cau hinh chung luu o SystemConfig
+// Quan tri 3 nhom khoa hoc trang chu. Mot cau hinh chung luu o SystemConfig
 // (key 'homepage_sections'); thu tu nhom trong cau hinh cung la thu tu uu
 // tien chong trung — nhom tren lay khoa truoc, nhom duoi bi loai khoa do.
 export default function HomepageSectionsTab() {
@@ -120,19 +120,10 @@ export default function HomepageSectionsTab() {
         ).slice(0, config.gift.limit)
       : []
     giftList.forEach(c => used.add(c.id))
-    const dateField = config.latest.criteria === 'created' ? 'createdAt' : 'updatedAt'
-    const latestList = config.latest.enabled
-      ? courses
-          .filter(c => !used.has(c.id))
-          .slice()
-          .sort((a, b) => new Date(b[dateField] || 0).getTime() - new Date(a[dateField] || 0).getTime())
-          .slice(0, config.latest.limit)
-      : []
-    latestList.forEach(c => used.add(c.id))
     const allSource = config.all.dedupe ? courses.filter(c => !used.has(c.id)) : courses
     const allGroups = new Map<string, number>()
     allSource.forEach(c => allGroups.set(c.category, (allGroups.get(c.category) || 0) + 1))
-    return { giftList, latestList, allGroups: [...allGroups.entries()] }
+    return { giftList, allGroups: [...allGroups.entries()] }
   }, [config, courses, courseById])
 
   if (loading) {
@@ -186,7 +177,7 @@ export default function HomepageSectionsTab() {
     </div>
   )
 
-  const limitField = (id: 'gift' | 'latest') => (
+  const limitField = (id: 'gift') => (
     <div className="mt-3">
       <label className="text-[11px] font-bold text-gray-400">Số khóa tối đa</label>
       <select
@@ -251,42 +242,17 @@ export default function HomepageSectionsTab() {
             </>
           )}
 
-          {id === 'latest' && (
-            <>
-              {limitField('latest')}
-              <div className="mt-3">
-                <label className="text-[11px] font-bold text-gray-400">Tiêu chí “mới”</label>
-                <select
-                  value={config.latest.criteria}
-                  onChange={e => setConfig(prev => ({ ...prev, latest: { ...prev.latest, criteria: e.target.value as HomepageSectionsConfig['latest']['criteria'] } }))}
-                  className="mt-1 w-full rounded-xl border border-gray-100 bg-gray-50 px-3 py-2 text-sm font-semibold outline-none"
-                >
-                  <option value="updated">Vừa sửa / cập nhật gần nhất</option>
-                  <option value="created">Mới tạo gần nhất</option>
-                  <option value="lesson">Mới thêm bài học gần nhất (tạm tính theo lần sửa khóa gần nhất)</option>
-                </select>
-              </div>
-            </>
-          )}
-
           {id === 'mine' && (
             <>
               <p className="mt-3 text-xs leading-relaxed text-gray-500">
-                Nhóm này tự động theo ghi danh của từng học viên, không chọn khóa ở đây. Khóa đang học có bài học và bài tập luôn lên trước,
-                khóa chỉ có bài học tiếp theo, khóa chưa có bài học xuống cuối.
+                Nhóm này tự động theo ghi danh của từng học viên, không chọn khóa ở đây.
               </p>
-              <div className="mt-3">
-                <label className="text-[11px] font-bold text-gray-400">Trong cùng một hạng, xếp theo</label>
-                <select
-                  value={config.mine.sort}
-                  onChange={e => setConfig(prev => ({ ...prev, mine: { ...prev.mine, sort: e.target.value as HomepageSectionsConfig['mine']['sort'] } }))}
-                  className="mt-1 w-full rounded-xl border border-gray-100 bg-gray-50 px-3 py-2 text-sm font-semibold outline-none"
-                >
-                  <option value="recent">Lần học gần đây nhất</option>
-                  <option value="started">Ngày ghi danh mới nhất</option>
-                  <option value="progress">Tiến độ sắp hoàn thành trước</option>
-                </select>
-              </div>
+              <p className="mt-3 text-xs leading-relaxed text-gray-500">
+                Thứ tự khóa đang học được xếp cố định (không chỉnh ở đây): khóa học viên có nộp bài tập lên trước,
+                trong nhóm đó lần nộp bài mới nhất lên đầu; các khóa còn lại xếp theo khóa có bài học được cập nhật mới nhất.
+                Mốc cập nhật bài học tính theo lần cập nhật gần nhất của khóa học — các thao tác thêm, sửa, xóa bài học đều ghi lại mốc này,
+                và việc sửa thông tin khóa học cũng vậy.
+              </p>
               <div className="mt-3 flex items-center justify-between gap-3">
                 <p className="text-sm font-semibold text-gray-900">Hiện khóa đã hoàn thành <span className="block text-[11px] font-normal text-gray-400">Ẩn dưới nút xem thêm trong nhóm</span></p>
                 {switchBtn(config.mine.showCompleted, () => setConfig(prev => ({ ...prev, mine: { ...prev.mine, showCompleted: !prev.mine.showCompleted } })), 'Hiện khóa đã hoàn thành')}
@@ -338,11 +304,6 @@ export default function HomepageSectionsTab() {
                   preview.giftList.length > 0
                     ? <p className="mt-1 text-xs leading-relaxed text-gray-500">{preview.giftList.map(c => c.name).join(' · ')}</p>
                     : <p className="mt-1 text-xs text-gray-400">Chưa có khóa nào được chọn.</p>
-                )}
-                {id === 'latest' && (
-                  preview.latestList.length > 0
-                    ? <p className="mt-1 text-xs leading-relaxed text-gray-500">{preview.latestList.map(c => c.name).join(' · ')}</p>
-                    : <p className="mt-1 text-xs text-gray-400">Chưa có khóa nào phù hợp.</p>
                 )}
                 {id === 'mine' && <p className="mt-1 text-xs text-gray-400">Tự động theo từng học viên — chỉ hiện khi học viên đã có khóa học.</p>}
                 {id === 'all' && (

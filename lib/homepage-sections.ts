@@ -1,18 +1,18 @@
-// Cau hinh 4 nhom khoa hoc trang chu — Admin chinh trong /tools/ho-tro.
+// Cau hinh 3 nhom khoa hoc trang chu — Admin chinh trong /tools/ho-tro.
 // Mot cau hinh chung luu o SystemConfig (key 'homepage_sections'); logic
 // phan nhom dung chung nam o lib/homepage-grouping.ts. File nay thuan,
 // khong import prisma de ca client lan server deu dung duoc.
+// (User chot 03/12: bo han nhom "Qua tang moi cap nhat" — he thong con 3
+// nhom mine/gift/all; cau hinh cu da luu co chua 'latest' se bi loai bo
+// em khi sanitize.)
 
-export type HomepageSectionId = 'mine' | 'gift' | 'latest' | 'all'
-export type LatestCriteria = 'updated' | 'created' | 'lesson'
-export type MineSort = 'recent' | 'started' | 'progress'
+export type HomepageSectionId = 'mine' | 'gift' | 'all'
 
-export const HOMEPAGE_SECTION_IDS: HomepageSectionId[] = ['mine', 'gift', 'latest', 'all']
+export const HOMEPAGE_SECTION_IDS: HomepageSectionId[] = ['mine', 'gift', 'all']
 
 export const HOMEPAGE_SECTION_LABELS: Record<HomepageSectionId, string> = {
   mine: 'Quà tặng của tôi',
   gift: 'Quà tặng từ trái tim',
-  latest: 'Quà tặng mới cập nhật',
   all: 'Tất cả quà tặng',
 }
 
@@ -23,17 +23,9 @@ export interface GiftSectionConfig {
   picks: number[]
 }
 
-export interface LatestSectionConfig {
-  enabled: boolean
-  title: string
-  limit: 3 | 6 | 9
-  criteria: LatestCriteria
-}
-
 export interface MineSectionConfig {
   enabled: boolean
   title: string
-  sort: MineSort
   showCompleted: boolean
 }
 
@@ -47,18 +39,17 @@ export interface AllSectionConfig {
 export interface HomepageSectionsConfig {
   order: HomepageSectionId[]
   gift: GiftSectionConfig
-  latest: LatestSectionConfig
   mine: MineSectionConfig
   all: AllSectionConfig
 }
 
-// Mac dinh MOI (user chot 03/12): Cua toi len dau; sau do la cac nhom con
-// lai theo thu tu cu. picks rong = lay theo pin hien tai cua khoa hoc.
+// Mac dinh (user chot 03/12): Cua toi len dau, roi Qua tang tu trai tim,
+// cuoi la Tat ca qua tang (nhom "moi cap nhat" da bo). picks rong = lay
+// theo pin hien tai cua khoa hoc.
 export const DEFAULT_HOMEPAGE_SECTIONS_CONFIG: HomepageSectionsConfig = {
-  order: ['mine', 'gift', 'latest', 'all'],
+  order: ['mine', 'gift', 'all'],
   gift: { enabled: true, title: 'Quà tặng từ trái tim', limit: 3, picks: [] },
-  latest: { enabled: true, title: 'Quà tặng mới cập nhật', limit: 3, criteria: 'updated' },
-  mine: { enabled: true, title: 'Quà tặng của tôi', sort: 'recent', showCompleted: true },
+  mine: { enabled: true, title: 'Quà tặng của tôi', showCompleted: true },
   all: { enabled: true, title: 'Tất cả quà tặng', perCategory: 3, dedupe: true },
 }
 
@@ -103,7 +94,8 @@ function cleanOrder(value: unknown): HomepageSectionId[] {
       }
     }
   }
-  // Thieu nhom nao thi bo sung theo thu tu mac dinh de luon du 4 nhom.
+  // Thieu nhom nao thi bo sung theo thu tu mac dinh de luon du 3 nhom.
+  // Id la (gom ca 'latest' cua cau hinh cu da luu) bi loai o vong loc tren.
   for (const id of DEFAULT_HOMEPAGE_SECTIONS_CONFIG.order) {
     if (!order.includes(id)) order.push(id)
   }
@@ -114,7 +106,6 @@ export function sanitizeHomepageSectionsConfig(input: unknown): HomepageSections
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, any>
   const d = DEFAULT_HOMEPAGE_SECTIONS_CONFIG
   const gift = (raw.gift && typeof raw.gift === 'object' ? raw.gift : {}) as Record<string, any>
-  const latest = (raw.latest && typeof raw.latest === 'object' ? raw.latest : {}) as Record<string, any>
   const mine = (raw.mine && typeof raw.mine === 'object' ? raw.mine : {}) as Record<string, any>
   const all = (raw.all && typeof raw.all === 'object' ? raw.all : {}) as Record<string, any>
   return {
@@ -125,16 +116,9 @@ export function sanitizeHomepageSectionsConfig(input: unknown): HomepageSections
       limit: cleanLimit(gift.limit),
       picks: cleanPicks(gift.picks),
     },
-    latest: {
-      enabled: cleanEnabled(latest.enabled),
-      title: cleanTitle(latest.title, d.latest.title),
-      limit: cleanLimit(latest.limit),
-      criteria: latest.criteria === 'created' || latest.criteria === 'lesson' ? latest.criteria : 'updated',
-    },
     mine: {
       enabled: cleanEnabled(mine.enabled),
       title: cleanTitle(mine.title, d.mine.title),
-      sort: mine.sort === 'started' || mine.sort === 'progress' ? mine.sort : 'recent',
       showCompleted: typeof mine.showCompleted === 'boolean' ? mine.showCompleted : true,
     },
     all: {

@@ -146,7 +146,7 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
             payment: { select: { id: true, status: true, proofImage: true, qrCodeUrl: true, transferContent: true, amount: true, bankName: true, accountNumber: true } },
             course: { select: { _count: { select: { lessons: true } } } },
             _count: { select: { lessonProgress: { where: { status: 'COMPLETED' } } } },
-            lessonProgress: { select: { updatedAt: true, assignment: true } }
+            lessonProgress: { select: { updatedAt: true, submittedAt: true, assignment: true } }
           }
         }), [])
       : [],
@@ -175,14 +175,15 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
         payment: e.payment,
         hiddenFromGifts: e.hiddenFromGifts || false,
         lastStudiedAt: progressSummary.lastStudiedAt,
-        hasAssignment: progressSummary.hasAssignment
+        hasAssignment: progressSummary.hasAssignment,
+        lastSubmissionAt: progressSummary.lastSubmissionAt
       }
     })
   }
 
   // Phân nhóm courses dùng chung (lib/homepage-grouping) theo cấu hình Admin.
   const safeCourses = Array.isArray(courses) ? courses : []
-  const { myActiveCourses, myCompletedCourses, giftCourses, latestCourses, groupedOtherCourses } =
+  const { myActiveCourses, myCompletedCourses, giftCourses, groupedOtherCourses } =
     groupHomepageCourses(safeCourses, myCourseIds, enrollmentsMap, sectionsConfig)
 
   return (
@@ -209,7 +210,6 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
           myCompletedCourses={myCompletedCourses}
           groupedOtherCourses={groupedOtherCourses}
           giftCourses={giftCourses}
-          latestCourses={latestCourses}
           sectionsConfig={sectionsConfig}
           posts={posts || []}
           session={session}

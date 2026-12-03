@@ -58,7 +58,7 @@ export default async function ProfileHome({profile,customDomain=false,modules}:{
                     payment: { select: { id: true, status: true, proofImage: true, qrCodeUrl: true, transferContent: true, amount: true, bankName: true, accountNumber: true } },
                     course: { select: { _count: { select: { lessons: true } } } },
                     _count: { select: { lessonProgress: { where: { status: 'COMPLETED' } } } },
-                    lessonProgress: { select: { updatedAt: true, assignment: true } }
+                    lessonProgress: { select: { updatedAt: true, submittedAt: true, assignment: true } }
                 }
             })
             : [],
@@ -76,6 +76,7 @@ export default async function ProfileHome({profile,customDomain=false,modules}:{
         hiddenFromGifts: boolean
         lastStudiedAt: Date | string | null
         hasAssignment: boolean
+        lastSubmissionAt: Date | string | null
     }> = {}
 
     enrollments.forEach((e: any) => {
@@ -94,14 +95,15 @@ export default async function ProfileHome({profile,customDomain=false,modules}:{
             payment: e.payment,
             hiddenFromGifts: e.hiddenFromGifts || false,
             lastStudiedAt: progressSummary.lastStudiedAt,
-            hasAssignment: progressSummary.hasAssignment
+            hasAssignment: progressSummary.hasAssignment,
+            lastSubmissionAt: progressSummary.lastSubmissionAt
         }
     })
 
     // Phan nhom dung chung voi trang nen tang (lib/homepage-grouping) theo
-    // cau hinh Admin — gom ca gift/latest nhu trang nen tang.
+    // cau hinh Admin.
     const sectionsConfig = await getHomepageSectionsConfig()
-    const { myActiveCourses, myCompletedCourses, giftCourses, latestCourses, groupedOtherCourses } =
+    const { myActiveCourses, myCompletedCourses, giftCourses, groupedOtherCourses } =
         groupHomepageCourses(catalogCourses as any[], myCourseIds, enrollmentsMap, sectionsConfig)
 
     const userName = userRecord?.name ?? null
@@ -144,7 +146,6 @@ export default async function ProfileHome({profile,customDomain=false,modules}:{
                 myCompletedCourses={myCompletedCourses}
                 groupedOtherCourses={groupedOtherCourses}
                 giftCourses={giftCourses}
-                latestCourses={latestCourses}
                 sectionsConfig={sectionsConfig}
                 posts={posts}
                 session={session}

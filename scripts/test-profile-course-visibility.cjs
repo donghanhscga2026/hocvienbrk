@@ -101,11 +101,11 @@ async function run() {
   view = await render(12)
   assert.deepEqual(ids(view.courses), [1, 3], 'Hidden enrolled courses never enter public recommendations')
   assert.deepEqual(view.myActiveCourses, [], 'Enrollment cannot restore hidden courses in Page gift sections')
-  // [Homepage sections] ProfileHome now shares the platform grouping: unpinned
-  // public courses land in "latest" first, and "all" dedupes against it.
-  assert.deepEqual(ids(view.latestCourses), [1, 3])
+  // [Homepage sections] ProfileHome shares the platform grouping; the
+  // "latest" section was removed, so unpinned public courses now flow
+  // straight into the grouped "all" section.
   assert.deepEqual(view.giftCourses, [])
-  assert.deepEqual(ids(view.groupedOtherCourses.flatMap(group => group.courses)), [])
+  assert.deepEqual(ids(view.groupedOtherCourses.flatMap(group => group.courses)), [1, 3])
   records.push({ ...records[0], id: 100, courseId: 1 })
   view = await render(12)
   assert.deepEqual(ids(view.myActiveCourses), [1], 'Public enrolled courses still appear in the Page gift section')

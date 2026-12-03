@@ -42,7 +42,6 @@ interface HomePageClientProps {
   resetSurveyAction: () => Promise<any>
   showAllCourses?: boolean
   giftCourses?: any[]
-  latestCourses?: any[]
   sectionsConfig?: HomepageSectionsConfig
 }
 
@@ -65,7 +64,6 @@ function HomePageContent({
   resetSurveyAction,
   showAllCourses = false,
   giftCourses = [],
-  latestCourses = [],
   sectionsConfig
 }: HomePageClientProps) {
   const website=useDomainBrand()
@@ -126,7 +124,7 @@ function HomePageContent({
     return () => { clearInterval(interval); clearTimeout(timeout) }
   }, [courseToPay, enrollmentsMap])
 
-  // Cau hinh 4 nhom trang chu tu Admin (thieu -> mac dinh). Tieu de nhom
+  // Cau hinh 3 nhom trang chu tu Admin (thieu -> mac dinh). Tieu de nhom
   // lay tu cau hinh; rieng nhom Tat ca: allCoursesTitle cua profile thang.
   const sections = sectionsConfig
     ? sanitizeHomepageSectionsConfig(sectionsConfig)
@@ -134,7 +132,6 @@ function HomePageContent({
   const coursesTitle = sections.mine.title
   const allCoursesTitle = profile.allCoursesTitle || sections.all.title
   const communityTitle = profile.communityTitle || 'Bảng tin'
-  const topCoursesTitle = sections.latest.title
 
   // Auto-hide: Survey section khi không có survey
   const showSurvey = survey && (survey.flow || (survey.questions && survey.questions.length > 0))
@@ -143,7 +140,6 @@ function HomePageContent({
   const showCommunity = profile.showCommunity !== false && posts && posts.length > 0
 
   const showGiftSection = sections.gift.enabled && giftCourses.length > 0
-  const displayLatestCourses = sections.latest.enabled ? latestCourses : []
 
   const renderCourseGrid = (list: any[]) => (
     <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -176,10 +172,9 @@ function HomePageContent({
     </section>
   )
 
-  // 4 nhom khoa hoc render theo dung thu tu Admin cau hinh.
+  // 3 nhom khoa hoc render theo dung thu tu Admin cau hinh.
   const sectionBlocks: Record<HomepageSectionId, ReactNode> = {
     gift: showGiftSection ? renderTitledGrid(sections.gift.title, giftCourses) : null,
-    latest: displayLatestCourses.length > 0 ? renderTitledGrid(topCoursesTitle, displayLatestCourses) : null,
     mine: session?.user && sections.mine.enabled && (myActiveCourses.length > 0 || myCompletedCourses.length > 0) ? (
       <section className="container mx-auto px-4">
         <CourseSection
@@ -252,7 +247,7 @@ function HomePageContent({
         </section>
       )}
 
-      {/* 4 nhom khoa hoc theo thu tu Admin cau hinh */}
+      {/* 3 nhom khoa hoc theo thu tu Admin cau hinh */}
       <div id="khoa-hoc">
         {sections.order.map(id => (
           <div key={id}>{sectionBlocks[id]}</div>

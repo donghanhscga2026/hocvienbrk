@@ -8,7 +8,7 @@ import {
 
 export const HOMEPAGE_SECTIONS_CONFIG_KEY = 'homepage_sections'
 
-// Doc cau hinh 4 nhom trang chu tu SystemConfig; chua co hoac loi thi dung
+// Doc cau hinh 3 nhom trang chu tu SystemConfig; chua co hoac loi thi dung
 // mac dinh de trang chu khong bao gio vo vi cau hinh.
 export const getHomepageSectionsConfig = cache(async (): Promise<HomepageSectionsConfig> => {
   try {
