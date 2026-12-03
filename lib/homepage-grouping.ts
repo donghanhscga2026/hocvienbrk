@@ -10,6 +10,7 @@ export interface HomepageEnrollmentInfo {
   totalLessons?: number
   lastStudiedAt?: Date | string | null
   hasAssignment?: boolean
+  lastSubmissionAt?: Date | string | null
   [key: string]: any
 }
 
@@ -17,7 +18,6 @@ export interface HomepageGroupingResult<TCourse = any> {
   myActiveCourses: TCourse[]
   myCompletedCourses: TCourse[]
   giftCourses: TCourse[]
-  latestCourses: TCourse[]
   groupedOtherCourses: { category: string; courses: TCourse[] }[]
 }
 
@@ -27,58 +27,70 @@ function timeOf(value: Date | string | null | undefined): number {
   return Number.isFinite(t) ? t : 0
 }
 
-// Hang uu tien trong nhom Cua toi: co bai hoc + bai tap truoc, chi co bai
-// hoc tiep theo, chua co bai hoc nao xuong cuoi.
-function mineTier(info: HomepageEnrollmentInfo): number {
-  const totalLessons = info.totalLessons || 0
-  if (totalLessons > 0 && info.hasAssignment) return 0
-  if (totalLessons > 0) return 1
-  return 2
-}
-
-function compareMine(a: any, b: any, enrollmentsMap: Record<number, HomepageEnrollmentInfo>, sort: string): number {
+// Sap xep trong nhom Cua toi (user chot 03/12, thay co che hang cu):
+// (a) khoa hoc vien CO bai nop len truoc, trong nhom nay sap theo lan nop
+// bai MOI NHAT giam dan; (b) cac khoa con lai sap theo moc cap nhat khoa
+// gan nhat (Course.updatedAt) giam dan; (c) hoa thi Course.updatedAt giam
+// dan roi ngay ghi danh (startedAt) giam dan.
+// Luu y ve Course.updatedAt: bang Lesson khong co createdAt/updatedAt,
+// nhung cac duong them/sua/xoa bai hoc chinh (route lessons, import,
+// admin-actions) deu cham Course.updatedAt = now, nen day la moc "bai hoc
+// duoc cap nhat moi nhat" tinh o cap khoa. Sua thong tin khoa hoc cung
+// cham moc nay (gioi han da biet, ghi ro trong PR).
+function compareMine(a: any, b: any, enrollmentsMap: Record<number, HomepageEnrollmentInfo>): number {
   const infoA = enrollmentsMap[a.id] || ({} as HomepageEnrollmentInfo)
   const infoB = enrollmentsMap[b.id] || ({} as HomepageEnrollmentInfo)
-  const tierDiff = mineTier(infoA) - mineTier(infoB)
-  if (tierDiff !== 0) return tierDiff
-  const recentA = timeOf(infoA.lastStudiedAt) || timeOf(infoA.startedAt)
-  const recentB = timeOf(infoB.lastStudiedAt) || timeOf(infoB.startedAt)
-  if (sort === 'started') {
-    return timeOf(infoB.startedAt) - timeOf(infoA.startedAt) || recentB - recentA
+  const subA = infoA.hasAssignment ? 1 : 0
+  const subB = infoB.hasAssignment ? 1 : 0
+  if (subA !== subB) return subB - subA
+  if (subA === 1) {
+    const subDiff = timeOf(infoB.lastSubmissionAt) - timeOf(infoA.lastSubmissionAt)
+    if (subDiff !== 0) return subDiff
   }
-  if (sort === 'progress') {
-    const ratioA = infoA.totalLessons ? (infoA.completedCount || 0) / infoA.totalLessons : 0
-    const ratioB = infoB.totalLessons ? (infoB.completedCount || 0) / infoB.totalLessons : 0
-    return ratioB - ratioA || recentB - recentA
-  }
-  // 'recent': lan hoc gan day nhat (fallback ngay ghi danh) giam dan.
-  return recentB - recentA
+  const updDiff = timeOf(b.updatedAt) - timeOf(a.updatedAt)
+  if (updDiff !== 0) return updDiff
+  return timeOf(infoB.startedAt) - timeOf(infoA.startedAt)
 }
 
-// Tom tat LessonProgress cua 1 enrollment: lan hoc gan nhat va co bai tap
-// hay khong (assignment la Json — khac null va khong rong moi tinh la co).
-export function summarizeLessonProgress(rows: { updatedAt?: Date | string | null; assignment?: unknown }[]): {
+function hasAssignmentValue(a: unknown): boolean {
+  if (a == null) return false
+  if (typeof a === 'string') return a.trim() !== ''
+  if (Array.isArray(a)) return a.length > 0
+  if (typeof a === 'object') return Object.keys(a as object).length > 0
+  return true
+}
+
+// Tom tat LessonProgress cua 1 enrollment: lan hoc gan nhat, co bai nop
+// hay khong va lan nop bai moi nhat (assignment la Json — khac null va
+// khong rong moi tinh la co; moc nop lay submittedAt, thieu thi updatedAt).
+export function summarizeLessonProgress(
+  rows: { updatedAt?: Date | string | null; submittedAt?: Date | string | null; assignment?: unknown }[],
+): {
   lastStudiedAt: Date | string | null
   hasAssignment: boolean
+  lastSubmissionAt: Date | string | null
 } {
   let lastStudiedAt: Date | string | null = null
   let lastTime = 0
   let hasAssignment = false
+  let lastSubmissionAt: Date | string | null = null
+  let lastSubmissionTime = 0
   for (const row of Array.isArray(rows) ? rows : []) {
     const t = timeOf(row.updatedAt)
     if (t > lastTime) {
       lastTime = t
       lastStudiedAt = row.updatedAt ?? null
     }
-    const a = row.assignment
-    if (a != null) {
-      if (typeof a === 'string') hasAssignment = hasAssignment || a.trim() !== ''
-      else if (Array.isArray(a)) hasAssignment = hasAssignment || a.length > 0
-      else if (typeof a === 'object') hasAssignment = hasAssignment || Object.keys(a as object).length > 0
-      else hasAssignment = true
+    if (hasAssignmentValue(row.assignment)) {
+      hasAssignment = true
+      const st = timeOf(row.submittedAt) || timeOf(row.updatedAt)
+      if (st > lastSubmissionTime) {
+        lastSubmissionTime = st
+        lastSubmissionAt = row.submittedAt ?? row.updatedAt ?? null
+      }
     }
   }
-  return { lastStudiedAt, hasAssignment }
+  return { lastStudiedAt, hasAssignment, lastSubmissionAt }
 }
 
 export function groupHomepageCourses<TCourse extends { id: number; [key: string]: any }>(
@@ -96,7 +108,7 @@ export function groupHomepageCourses<TCourse extends { id: number; [key: string]
     const myCourses = safeCourses.filter(c => myCourseIds.has(c.id))
     myActiveCourses = myCourses
       .filter(c => enrollmentsMap[c.id]?.status === 'ACTIVE')
-      .sort((a, b) => compareMine(a, b, enrollmentsMap, config.mine.sort))
+      .sort((a, b) => compareMine(a, b, enrollmentsMap))
     if (config.mine.showCompleted) {
       myCompletedCourses = myCourses.filter(c => enrollmentsMap[c.id]?.status === 'COMPLETED')
     }
@@ -106,7 +118,6 @@ export function groupHomepageCourses<TCourse extends { id: number; [key: string]
   const otherCourses = safeCourses.filter(c => !myCourseIds.has(c.id))
   const used = new Set<number>()
   let giftCourses: TCourse[] = []
-  let latestCourses: TCourse[] = []
   let groupedOtherCourses: { category: string; courses: TCourse[] }[] = []
 
   for (const sectionId of config.order) {
@@ -128,21 +139,6 @@ export function groupHomepageCourses<TCourse extends { id: number; [key: string]
           .slice(0, config.gift.limit)
       }
       giftCourses.forEach(c => used.add(c.id))
-      continue
-    }
-
-    if (sectionId === 'latest') {
-      if (!config.latest.enabled) continue // fall-through
-      const available = otherCourses.filter(c => !used.has(c.id))
-      // Tieu chi 'lesson' (moi them bai hoc gan nhat): bang Lesson khong co
-      // timestamp rieng o cap khoa hoc, nen tam tinh theo updatedAt cua khoa
-      // (khoa vua sua/them bai gan day thuong co updatedAt moi) — xap xi tam.
-      const field = config.latest.criteria === 'created' ? 'createdAt' : 'updatedAt'
-      latestCourses = available
-        .slice()
-        .sort((a, b) => timeOf(b[field]) - timeOf(a[field]))
-        .slice(0, config.latest.limit)
-      latestCourses.forEach(c => used.add(c.id))
       continue
     }
 
@@ -171,5 +167,5 @@ export function groupHomepageCourses<TCourse extends { id: number; [key: string]
     }
   }
 
-  return { myActiveCourses, myCompletedCourses, giftCourses, latestCourses, groupedOtherCourses }
+  return { myActiveCourses, myCompletedCourses, giftCourses, groupedOtherCourses }
 }
