@@ -1,27 +1,24 @@
 name: Cron Jobs
 
+# Bốn job chạy mỗi 15 phút (crm-automation, gmail-watch,
+# process-email-campaigns, web-push) đã chuyển sang chạy thẳng trên
+# GitHub Actions qua .github/workflows/cron-actions.yml để không tiêu
+# tốn CPU Vercel. Đường HTTP cũ đã tắt ngày 11/12/2026 sau khi đường
+# Actions chạy thử xanh; khôi phục bằng cách revert PR tắt cron HTTP
+# và đặt lại biến CRON_ACTIONS_ENABLED=false.
+
 on:
   schedule:
     - cron: '5 * * * *'
     - cron: '0 0 * * *'
     - cron: '0 5 * * *'
     - cron: '5 17 * * *'
-    - cron: '*/15 * * * *'
     - cron: '20 1 * * *'
     - cron: '30 1 * * 1'
     - cron: '15 0 * * *'
   workflow_dispatch:
 
 jobs:
-  crm-automation:
-    if: github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Process enabled CRM rules
-        run: |
-          curl --fail --silent --show-error --max-time 60 -X GET "${{ vars.SITE_URL }}/api/cron/crm-automation?execute=1" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-
   mbtca-orchestrator:
     if: github.event.schedule == '5 * * * *' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -38,24 +35,6 @@ jobs:
       - name: Call booking-reminders
         run: |
           curl --fail --silent --show-error --max-time 120 -X GET "${{ vars.SITE_URL }}/api/cron/booking-reminders" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-
-  gmail-watch:
-    if: github.event.schedule == '0 0 * * *' || github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Call gmail-watch
-        run: |
-          curl -s -o /dev/null -w "%{http_code}" -X GET "${{ vars.SITE_URL }}/api/cron/gmail-watch" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-
-  process-email-campaigns:
-    if: github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Call process-email-campaigns
-        run: |
-          curl -s -o /dev/null -w "%{http_code}" -X GET "${{ vars.SITE_URL }}/api/cron/process-email-campaigns" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
   reset-sender-quota:
@@ -94,20 +73,6 @@ jobs:
           curl -s -o /dev/null -w "%{http_code}" -X GET "${{ vars.SITE_URL }}/api/cron/brk-grace-processing" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
-  web-push:
-    if: ${{ vars.WEB_PUSH_ENABLED == 'true' && (github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch') }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Retry lesson push queue
-        env:
-          SITE_URL: ${{ vars.SITE_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: |
-          test -n "$SITE_URL" && test -n "$CRON_SECRET"
-          curl --fail-with-body --silent --show-error --max-time 65 \
-            -H "Authorization: Bearer $CRON_SECRET" \
-            "$SITE_URL/api/cron/web-push?execute=1"
-
   academy-daily-sync:
     if: github.event.schedule == '20 1 * * *' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -144,7 +109,6 @@ jobs:
         run: |
           curl --fail --silent --show-error --max-time 120 -X POST "${{ vars.SITE_URL }}/api/cron/affiliate-leaderboard" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-
 
   care-reminders:
     if: github.event.schedule == '15 0 * * *' || github.event_name == 'workflow_dispatch'
