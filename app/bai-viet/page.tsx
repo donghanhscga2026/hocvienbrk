@@ -2,7 +2,7 @@ import Link from 'next/link'
 import prisma from '@/lib/prisma'
 import PublicPosts from '@/components/content/PublicPosts'
 import { contentUrl } from '@/lib/content/seo'
-import { readContentSeo } from '@/lib/content/seo-storage'
+import { readContentRecords } from '@/lib/content/seo-storage'
 import { getCurrentDeploymentBrand } from '@/lib/site-profile/deployment-runtime'
 import { systemPageContent, systemPageMetadata, systemPageHidden } from '@/lib/wi300/managed-page-runtime'
 import WiContentPage from '@/components/wi300/WiContentPage'
@@ -16,7 +16,8 @@ export const dynamic = 'force-dynamic'
 const getPublicCategories = unstable_cache(
   async () => {
     const groups = await prisma.postCategory.findMany({ orderBy: [{ order: 'asc' }, { name: 'asc' }] })
-    return Promise.all(groups.map(async group => ({ ...group, url: contentUrl('category', group.id, await readContentSeo(prisma, 'category', group.id)) })))
+    const seoRecords = await readContentRecords(prisma, 'category', groups.map(group => group.id))
+    return groups.map(group => ({ ...group, url: contentUrl('category', group.id, seoRecords.get(String(group.id))!.seo) }))
   },
   ['public-post-categories'],
   { revalidate: 300 },

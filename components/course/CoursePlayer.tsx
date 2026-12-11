@@ -211,7 +211,6 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
     const [currentVideoIndex, setCurrentVideoIndex] = useState(0)
     const [activeSegmentId, setActiveSegmentId] = useState<string | null>(null)
     const segmentMaxRef = useRef<Record<string, number>>({})
-    const segmentLastSentRef = useRef<Record<string, number>>({})
 
     useEffect(() => {
         let cancelled = false
@@ -220,7 +219,6 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
         setActiveSegmentId(null)
         setCurrentVideoIndex(0)
         segmentMaxRef.current = {}
-        segmentLastSentRef.current = {}
         if (!currentLessonId) return
         fetch(`/api/courses/${course.id}/lessons/${currentLessonId}/segments`)
             .then(res => (res.ok ? res.json() : null))
@@ -244,15 +242,11 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
     const visibleSegmentsRef = useRef<SegmentPanelItem[]>([])
     visibleSegmentsRef.current = visibleSegments
 
-    const postSegmentProgress = useCallback((segmentId: string, watchedSec: number, completed: boolean) => {
-        if (!currentLessonId) return
-        fetch(`/api/courses/${course.id}/lessons/${currentLessonId}/segments/progress`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ segmentId, watchedSec, completed }),
-        }).catch(() => { })
-    }, [course.id, currentLessonId])
-
+    // [Tối ưu Vercel 11/12/2026] Bỏ hẳn gửi tiến độ đoạn video lên máy chủ
+    // theo lệnh ní Cương: trước đây gửi tối đa 15s/lần/đoạn (240 lượt/giờ/
+    // người xem). Tiến độ đoạn chỉ còn hiển thị cục bộ trong phiên xem;
+    // điểm/hoàn thành bài vẫn tính từ vị trí phát trực tiếp lúc bấm
+    // "Ghi nhận kết quả" (getLiveProgress) nên không bị ảnh hưởng.
     const handlePlaybackTick = useCallback((videoIndex: number, currentTime: number) => {
         const segs = visibleSegmentsRef.current
         if (segs.length === 0) return
@@ -275,14 +269,8 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
         const alreadyCompleted = segmentProgressMap[active.id]?.completed
         if (!alreadyCompleted && covered >= length * 0.8) {
             setSegmentProgressMap(prev => ({ ...prev, [active!.id]: { watchedSec: covered, completed: true } }))
-            segmentLastSentRef.current[active.id] = Date.now()
-            postSegmentProgress(active.id, covered, true)
-        } else if (Date.now() - (segmentLastSentRef.current[active.id] || 0) > 15000) {
-            // Gửi thưa (tối đa 15s/lần/đoạn) để tải lại trang vẫn thấy tiến độ dở dang
-            segmentLastSentRef.current[active.id] = Date.now()
-            postSegmentProgress(active.id, covered, false)
         }
-    }, [postSegmentProgress, segmentProgressMap])
+    }, [segmentProgressMap])
 
     const handleSeekSegment = useCallback((segment: SegmentPanelItem) => {
         setActiveSegmentId(segment.id)
