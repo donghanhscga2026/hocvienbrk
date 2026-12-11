@@ -41,7 +41,7 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.15",
     "@getbrevo/brevo": "^6.2.0",
-    "@hookform/resolvers": "^6.0.0",
+    "@hookform/resolvers": "^7.0.12",
     "@prisma/client": "^6.19.3",
     "@supabase/supabase-js": "^2.119.2",
     "@xyflow/react": "^12.12.0",
