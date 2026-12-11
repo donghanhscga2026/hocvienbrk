@@ -1,4 +1,6 @@
-/* Kiểm chứng matcher của proxy.ts sau tối ưu Vercel giai đoạn D (11/12/2026):
+/* Kiểm chứng matcher của proxy.ts sau tối ưu Vercel giai đoạn D (11/12/2026).
+   Chạy tay: node scripts/test-proxy-matcher.cjs (chưa gắn vào Security CI
+   vì GitHub App của Leo không có quyền sửa workflow).
    1) Host nền tảng: proxy chỉ chạy ở đường thật sự cần (trang chủ, đường một
       đoạn, khu quản trị, /site-domain, đường dò quét); API thường và trang
       nhiều đoạn không còn tốn lượt middleware.
