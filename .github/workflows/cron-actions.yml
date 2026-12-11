@@ -1,0 +1,101 @@
+name: Cron Actions (ngoài Vercel)
+
+# Gói triệt để CPU Vercel 11/12/2026: 4 cron nhịp 15 phút chạy thẳng
+# trên GitHub Actions nối DB, không qua HTTP Vercel nữa.
+#
+# Cổng bật: đặt biến repo CRON_ACTIONS_ENABLED=true SAU KHI đã cấp đủ
+# secret bên dưới (Settings → Secrets and variables → Actions).
+# Trước lúc đó workflow này không chạy; cron HTTP cũ trong
+# cron-jobs.yml vẫn là đường chính. Sau khi xác minh 1 lượt Actions
+# chạy thật thành công (CronRun triggeredBy=GITHUB_ACTIONS), tắt 4 job
+# HTTP tương ứng trong cron-jobs.yml ở một PR riêng.
+# Khóa chống chạy trùng nằm ở tầng DB nên hai đường chạy song song
+# trong giai đoạn chuyển đổi không gây gửi trùng.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Job cần chạy thử'
+        required: true
+        type: choice
+        options:
+          - crm-automation
+          - gmail-watch
+          - process-email-campaigns
+          - web-push
+
+jobs:
+  cron:
+    if: ${{ vars.CRON_ACTIONS_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [crm-automation, gmail-watch, process-email-campaigns, web-push]
+    steps:
+      - name: Bỏ qua job không được chọn khi chạy tay / web-push khi chưa bật
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.job }}" != "${{ matrix.job }}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ matrix.job }}" = "web-push" ] && [ "${{ vars.WEB_PUSH_ENABLED }}" != "true" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip == 'false'
+
+      - uses: actions/setup-node@v7
+        if: steps.gate.outputs.skip == 'false'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cài phụ thuộc
+        if: steps.gate.outputs.skip == 'false'
+        run: npm ci
+
+      - name: Chạy ${{ matrix.job }}
+        if: steps.gate.outputs.skip == 'false'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_SENDER_EMAIL: ${{ secrets.BREVO_SENDER_EMAIL }}
+          BREVO_SENDER_NAME: ${{ secrets.BREVO_SENDER_NAME }}
+          EMAIL_ENCRYPTION_KEY: ${{ secrets.EMAIL_ENCRYPTION_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_CHAT_ID_ACTIVATE: ${{ secrets.TELEGRAM_CHAT_ID_ACTIVATE }}
+          TELEGRAM_CHAT_ID_AFFILIATE: ${{ secrets.TELEGRAM_CHAT_ID_AFFILIATE }}
+          TELEGRAM_CHAT_ID_CHANGE: ${{ secrets.TELEGRAM_CHAT_ID_CHANGE }}
+          TELEGRAM_CHAT_ID_CRON: ${{ secrets.TELEGRAM_CHAT_ID_CRON }}
+          TELEGRAM_CHAT_ID_EMAIL: ${{ secrets.TELEGRAM_CHAT_ID_EMAIL }}
+          TELEGRAM_CHAT_ID_EMAIL_CAMPAIGN: ${{ secrets.TELEGRAM_CHAT_ID_EMAIL_CAMPAIGN }}
+          TELEGRAM_CHAT_ID_FAILED_LOGIN: ${{ secrets.TELEGRAM_CHAT_ID_FAILED_LOGIN }}
+          TELEGRAM_CHAT_ID_LESSON: ${{ secrets.TELEGRAM_CHAT_ID_LESSON }}
+          TELEGRAM_CHAT_ID_MFC_LOG: ${{ secrets.TELEGRAM_CHAT_ID_MFC_LOG }}
+          TELEGRAM_CHAT_ID_REGISTER: ${{ secrets.TELEGRAM_CHAT_ID_REGISTER }}
+          TELEGRAM_CHAT_ID_SURVEY: ${{ secrets.TELEGRAM_CHAT_ID_SURVEY }}
+          NEXT_PUBLIC_APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
+          AUTH_URL: ${{ secrets.AUTH_URL }}
+          WEB_PUSH_VAPID_PUBLIC_KEY: ${{ secrets.WEB_PUSH_VAPID_PUBLIC_KEY }}
+          WEB_PUSH_VAPID_PRIVATE_KEY: ${{ secrets.WEB_PUSH_VAPID_PRIVATE_KEY }}
+          WEB_PUSH_VAPID_SUBJECT: ${{ secrets.WEB_PUSH_VAPID_SUBJECT }}
+          WEB_PUSH_ORIGINS: ${{ secrets.WEB_PUSH_ORIGINS }}
+          TS_NODE_PROJECT: tsconfig.cron.json
+        run: |
+          npx ts-node --transpile-only -r tsconfig-paths/register \
+            scripts/cron-actions/run.ts "${{ matrix.job }}"
