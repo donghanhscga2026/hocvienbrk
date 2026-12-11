@@ -26,7 +26,7 @@ export default async function Page({
   searchParams,
 }: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>
-} = {}) {
+}) {
   const presentation = await getPagePresentation('courses')
   if (presentation === 'academy') {
     const [
