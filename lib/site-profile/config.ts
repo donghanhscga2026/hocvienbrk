@@ -10,7 +10,7 @@ export type SiteCourseScopeMode = 'all' | 'profile' | 'teacher' | 'ids' | 'categ
  * Test scripts/test-presentation-toggle.cjs gác cổng danh sách này.
  */
 export const PAGE_PRESENTATION_KEYS: readonly PageKey[] = [
-  'home', 'courses', 'teachers', 'teacher-detail', 'products', 'services',
+  'home', 'courses', 'course-detail', 'teachers', 'teacher-detail', 'products', 'services',
   'about', 'partners', 'explore', 'projects', 'project-detail',
   'project-owner', 'external-apps', 'external-app', 'my-space',
 ]
@@ -45,7 +45,7 @@ export interface SiteRuntimeConfig {
   }
   ui: {
     /** Công tắc giao diện theo từng trang (GĐ3): chỉ các khóa/giá trị hợp lệ mới được giữ. */
-    pages: Partial<Record<PageKey, 'classic' | 'wi300'>>
+    pages: Partial<Record<PageKey, 'classic' | 'wi300' | 'academy'>>
   }
 }
 
@@ -118,12 +118,12 @@ export function getSiteRuntimeConfig(profile: {
   const rawUiPages = rawUi.pages && typeof rawUi.pages === 'object' && !Array.isArray(rawUi.pages)
     ? rawUi.pages as Record<string, unknown>
     : {}
-  // Chỉ giữ khóa trang hợp lệ với đúng hai giá trị; phần lạ bỏ qua để
+  // Chỉ giữ khóa trang hợp lệ với đúng ba giá trị; phần lạ bỏ qua để
   // cấu hình sai không làm đổi giao diện ngoài ý muốn.
-  const uiPages: Partial<Record<PageKey, 'classic' | 'wi300'>> = {}
+  const uiPages: Partial<Record<PageKey, 'classic' | 'wi300' | 'academy'>> = {}
   for (const key of PAGE_PRESENTATION_KEYS) {
     const value = rawUiPages[key]
-    if (value === 'classic' || value === 'wi300') uiPages[key] = value
+    if (value === 'classic' || value === 'wi300' || value === 'academy') uiPages[key] = value
   }
 
   const shortText = (value: unknown) => typeof value === 'string' && value.trim() && value.length <= 500

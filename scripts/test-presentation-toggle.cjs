@@ -22,7 +22,7 @@ const ok = (cond, label) => { assert.ok(cond, label); checks++ }
 const eq = (actual, expected, label) => { assert.deepEqual(actual, expected, label); checks++ }
 
 const EXPECTED_KEYS = [
-  'home', 'courses', 'teachers', 'teacher-detail', 'products', 'services',
+  'home', 'courses', 'course-detail', 'teachers', 'teacher-detail', 'products', 'services',
   'about', 'partners', 'explore', 'projects', 'project-detail',
   'project-owner', 'external-apps', 'external-app', 'my-space',
 ]
@@ -40,12 +40,13 @@ async function run() {
       ui: {
         pages: {
           courses: 'wi300', teachers: 'classic', 'my-space': 'wi300',
-          'khóa-lạ': 'wi300', home: 'banana', products: 42, services: null,
+          home: 'academy', 'course-detail': 'academy',
+          'khóa-lạ': 'wi300', products: 42, services: null,
         },
       },
     },
   })
-  eq(parsed.ui.pages, { courses: 'wi300', teachers: 'classic', 'my-space': 'wi300' }, 'Giữ khóa/giá trị hợp lệ, bỏ khóa lạ và giá trị lạ')
+  eq(parsed.ui.pages, { courses: 'wi300', teachers: 'classic', 'my-space': 'wi300', home: 'academy', 'course-detail': 'academy' }, 'Giữ khóa/giá trị hợp lệ, bỏ khóa lạ và giá trị lạ')
   eq(config.getSiteRuntimeConfig({}).ui.pages, {}, 'Không có ui.pages thì mặc định rỗng')
   eq(config.getSiteRuntimeConfig({ siteConfig: { ui: { pages: ['wi300'] } } }).ui.pages, {}, 'ui.pages không phải object thì bỏ qua')
   eq(config.getSiteRuntimeConfig({ siteConfig: 'không-phải-object' }).ui.pages, {}, 'siteConfig không phải object thì mặc định rỗng')
@@ -81,6 +82,26 @@ async function run() {
   eq(resolve('classic', true), 'classic', 'resolve: override classic thắng')
   eq(resolve(undefined, true), 'wi300', 'resolve: không override + có brand → wi300')
   eq(resolve(undefined, false), 'classic', 'resolve: không override + không brand → classic')
+  eq(resolve('academy', false, 'home'), 'academy', 'resolve: override academy ở trang chủ')
+  eq(resolve('academy', true, 'courses'), 'academy', 'resolve: override academy thắng deployment wi300 ở danh sách')
+  eq(resolve('academy', false, 'teachers'), 'classic', 'resolve: academy ở trang chưa hỗ trợ fallback classic')
+  eq(resolve(undefined, 'academy', 'course-detail'), 'academy', 'resolve: deployment academy ở chi tiết khóa')
+  eq(resolve(undefined, 'academy', 'products'), 'classic', 'resolve: deployment academy ở trang chưa hỗ trợ fallback classic')
+  eq(resolve('classic', 'academy', 'home'), 'classic', 'resolve: override classic thắng deployment academy')
+  eq(resolve('wi300', 'academy', 'home'), 'wi300', 'resolve: override wi300 thắng deployment academy')
+
+  const savedVariant = process.env.SITE_VARIANT
+  process.env.SITE_VARIANT = 'academy'
+  try {
+    p = loadPresentation({ brand: null, profile: profileWith({}) })
+    eq(await p.getPagePresentation('home'), 'academy', 'SITE_VARIANT=academy: trang chủ academy')
+    eq(await p.getPagePresentation('teachers'), 'classic', 'SITE_VARIANT=academy: trang chưa hỗ trợ classic, không 404')
+    p = loadPresentation({ brand: null, profile: profileWith({ teachers: 'academy' }) })
+    eq(await p.getPagePresentation('teachers'), 'classic', 'Override academy sai trang vẫn fallback classic')
+  } finally {
+    if (savedVariant == null) delete process.env.SITE_VARIANT
+    else process.env.SITE_VARIANT = savedVariant
+  }
 
   p = loadPresentation({ brand: deploymentBrand, profile: profileWith({ courses: 'classic' }) })
   eq(await p.getPresentationBrand('courses'), null, 'Trang đang classic → không trả brand wi300')

@@ -108,6 +108,15 @@ export async function enrollInCourseAction(
             const enrollment = await prisma.enrollment.findUnique({ where: { id: existing.id }, include: { payment: true } })
             return { success: true, status: existing.status, enrollment, commissionPending }
         }
+        // Deployment academy chỉ bán khóa thuộc phạm vi SiteProfile của site;
+        // học viên đã kích hoạt từ trước vẫn giữ quyền ở nhánh phía trên.
+        if (process.env.SITE_VARIANT?.trim().toLowerCase() === 'academy') {
+            const { canProfileAccessCourse, getCurrentSiteProfile } = await import('@/lib/site-profile/runtime')
+            const profile = await getCurrentSiteProfile()
+            if (!profile || !(await canProfileAccessCourse(profile, courseId))) {
+                throw new Error('Khóa học không thuộc website này.')
+            }
+        }
         if (course.productGroup === 'SERVICE') {
             const details = await (await import('@/lib/offerings/server')).readOfferingDetails(courseId)
             if ((await import('@/lib/offerings/service')).isQuoteService(details)) throw new Error('Dịch vụ báo giá riêng. Vui lòng gửi yêu cầu tư vấn trước, chưa đăng ký thanh toán.')

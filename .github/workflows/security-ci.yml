@@ -60,6 +60,9 @@ jobs:
       - name: Site presentation per-page toggle tests
         run: node scripts/test-presentation-toggle.cjs
 
+      - name: Academy presentation and theme tests
+        run: node scripts/test-academy-presentation.cjs
+
       - name: Booking feature invariant tests
         run: node scripts/test-booking.cjs
 
