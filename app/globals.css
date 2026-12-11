@@ -40,6 +40,21 @@ html[data-website-theme] .text-brk-section { color: var(--color-on-surface); }
 html[data-website-theme] .text-brk-primary { color: var(--color-accent); }
 html[data-website-theme] .bg-brk-accent.text-brk-on-primary { color: var(--color-on-accent); }
 html[data-website-theme] .bg-brk-primary.text-brk-on-surface { color: var(--color-on-primary); }
+/* Academy: ánh xạ đúng vai token theme, không mượn quy tắc màu của website cũ. */
+[data-academy-theme] .text-brk-primary { color: var(--color-primary) !important; text-shadow: none !important; }
+[data-academy-theme] .bg-brk-primary { background-color: var(--color-primary) !important; }
+[data-academy-theme] .text-brk-on-primary { color: var(--color-on-primary) !important; }
+[data-academy-theme] .bg-brk-surface { background-color: var(--color-surface) !important; }
+[data-academy-theme] .bg-brk-background { background-color: var(--color-background) !important; }
+[data-academy-theme] .text-brk-on-surface { color: var(--color-on-surface) !important; }
+[data-academy-theme] .text-brk-muted { color: var(--color-muted) !important; }
+[data-academy-theme] .text-brk-accent { color: var(--color-accent) !important; }
+[data-academy-theme] .bg-brk-accent { background-color: var(--color-accent) !important; }
+[data-academy-theme] .text-brk-on-accent { color: var(--color-on-accent) !important; }
+[data-academy-theme] .border-brk-outline { border-color: var(--color-outline) !important; }
+[data-academy-theme] .divide-brk-outline > :not([hidden]) ~ :not([hidden]) { border-color: var(--color-outline) !important; }
+[data-academy-theme] footer { background-color: var(--color-primary) !important; color: var(--color-on-primary) !important; }
+[data-academy-theme] footer p, [data-academy-theme] footer span { color: inherit !important; }
 /* Trang học chia chiều cao thực cho menu, breadcrumb và nội dung, kể cả khi menu mobile mở. */
 [data-website-learning="true"] {
   height: 100dvh;

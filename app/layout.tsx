@@ -27,6 +27,8 @@ import { getCurrentDeploymentBrand } from '@/lib/site-profile/deployment-runtime
 import { Wi300BrandProvider } from '@/components/wi300/Wi300BrandContext'
 import Wi300Shell from '@/components/wi300/Wi300Shell'
 import { websiteMetadata } from '@/lib/wi300/website-config'
+const isAcademyDeployment = () => process.env.SITE_VARIANT?.trim().toLowerCase() === 'academy'
+const loadAcademyContext = async () => (await import('@/lib/academy/context')).getAcademySiteContext()
 
 // [OPTIMIZE] font-thin/extralight/light (100/200/300) không có class Tailwind
 // nào trong toàn bộ codebase dùng tới (đã kiểm bằng grep) — bỏ để giảm số file
@@ -73,6 +75,22 @@ export async function generateMetadata(): Promise<Metadata> {
     appleWebApp: { capable: true, title: brand.name, statusBarStyle: 'default' },
     openGraph: { title: brand.seoTitle, description: brand.description, siteName: brand.name, images: [brand.ogImageUrl] },
   }
+  if (isAcademyDeployment()) {
+    const context = await loadAcademyContext()
+    if (context) return {
+      metadataBase: new URL(`https://${(await headers()).get('host') || 'localhost'}`),
+      title: { default: context.config.seo.title || context.profile.metaTitle || context.name, template: `%s | ${context.name}` },
+      description: context.description || undefined,
+      applicationName: context.name,
+      icons: context.faviconUrl ? { icon: context.faviconUrl, apple: context.faviconUrl } : undefined,
+      openGraph: {
+        title: context.config.seo.title || context.name,
+        description: context.description || undefined,
+        siteName: context.name,
+        images: context.ogImageUrl ? [context.ogImageUrl] : undefined,
+      },
+    }
+  }
   const profile = await getCurrentSiteProfile()
   const runtimeConfig = profile ? getSiteRuntimeConfig(profile) : null
   const brandName = runtimeConfig?.branding.name || profile?.title || 'MFC'
@@ -112,7 +130,12 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export async function generateViewport(): Promise<Viewport> {
   const brand = await getCurrentDeploymentBrand()
-  return { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: brand?.palette.primary || '#047857' }
+  if (brand) return { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: brand.palette.primary }
+  if (isAcademyDeployment()) {
+    const context = await loadAcademyContext()
+    if (context) return { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: context.colors.primary }
+  }
+  return { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#047857' }
 }
 
 const getThemePaletteMap = unstable_cache(
@@ -131,11 +154,17 @@ const getThemePaletteMap = unstable_cache(
 
 function compactThemePalette(colors: unknown) {
   const palette = normalizeWebsitePalette(colors)
+  const accent = palette.accent || '#F28076'
+  const accentHex = accent.replace('#', '')
+  const accentLuminance = accentHex.length >= 6
+    ? (0.299 * parseInt(accentHex.slice(0, 2), 16) + 0.587 * parseInt(accentHex.slice(2, 4), 16) + 0.114 * parseInt(accentHex.slice(4, 6), 16)) / 255
+    : 0
   return {
     p: palette.primary || '#4EB09B', op: palette.onPrimary || '#ffffff',
     s: palette.surface || '#ffffff', b: palette.background || '#FAE0C7',
     os: palette.foreground || '#333333', m: palette.muted || '#765F5C',
-    a: palette.accent || '#F28076', o: palette.outline || '#FBC193', d: false,
+    a: accent, oa: accentLuminance > 0.62 ? '#172033' : '#ffffff',
+    o: palette.outline || '#FBC193', d: false,
   }
 }
 
@@ -168,6 +197,37 @@ export default async function RootLayout({
     // Bảng màu riêng lấy từ server, không dùng lựa chọn theme đã lưu của web cũ.
     return <html lang="vi" data-website-theme="light" data-site-variant="wi300" style={{ ...theme.style, ...appearanceStyle(brand.appearance || defaultAppearance) }}><body className={`${beVietnamPro.variable} antialiased`}><Providers session={session} website accountAssistant={false} attentionHighlight={{ config: DEFAULT_ATTENTION_CONFIG, items: [] }}><Wi300BrandProvider brand={brand}><PwaInstallProvider><Wi300Shell>{children}</Wi300Shell></PwaInstallProvider></Wi300BrandProvider></Providers></body></html>
   }
+  if (isAcademyDeployment()) {
+    const context = await loadAcademyContext()
+    if (context) {
+      const [{ default: AcademyShell }, session] = await Promise.all([
+        import('@/components/academy/AcademyShell'),
+        getSession(),
+      ])
+      return (
+        <html lang="vi" data-website-theme={context.dark ? 'dark' : 'light'} data-site-variant="academy" style={context.style}>
+          <body className={`${beVietnamPro.variable} antialiased`}>
+            <Providers session={session} website attentionHighlight={{ config: DEFAULT_ATTENTION_CONFIG, items: [] }}>
+              <PwaInstallProvider>
+                <AcademyShell brand={{
+                  name: context.name,
+                  tagline: context.tagline,
+                  logoUrl: context.logoUrl,
+                  dark: context.dark,
+                  style: context.style,
+                  config: context.config,
+                  userName: session?.user?.name || null,
+                }}>
+                  {children}
+                </AcademyShell>
+              </PwaInstallProvider>
+              <AccountAssistantTrigger />
+            </Providers>
+          </body>
+        </html>
+      )
+    }
+  }
   const [siteProfile, themeRows] = await Promise.all([
     getCurrentSiteProfile(),
     getThemePaletteMap(),
@@ -190,7 +250,7 @@ export default async function RootLayout({
   var PROFILE_ID=${JSON.stringify(siteThemeId)};
   var ALLOW_OVERRIDE=${runtimeConfig?.theme.allowUserOverride === true ? 'true' : 'false'};
   var r=function(h,a){if(typeof h!=="string"||!/^#[0-9a-f]{6}$/i.test(h))return h;var x=h.replace("#","");return"rgba("+parseInt(x.substr(0,2),16)+","+parseInt(x.substr(2,2),16)+","+parseInt(x.substr(4,2),16)+","+a+")"};
-  var g=function(c){return".bg-brk-surface,.bg-brk-section{background-color:"+c.s+"!important}.bg-brk-background,.bg-brk-bg,.bg-brk-section-alt,body{background-color:"+c.b+"!important}.text-brk-on-surface,.text-brk-section{color:"+c.os+"!important}.text-brk-muted,.text-brk-section-secondary{color:"+c.m+"!important}.text-brk-primary{color:"+c.p+"!important;text-shadow:0 0 10px "+r(c.p,.25)+",0 0 20px "+r(c.p,.25)+"!important}.bg-brk-primary,.bg-brk-secondary{background-color:"+c.p+"!important}.bg-brk-primary:hover{filter:brightness(.9)}.text-brk-on-primary{color:"+c.op+"!important}.text-brk-accent{color:"+c.a+"!important}.bg-brk-accent{background-color:"+c.a+"!important}.border-brk-outline,.border-brk-section{border-color:"+c.o+"!important}.bg-brk-accent-10{background-color:"+r(c.a,.1)+"!important}.bg-brk-accent-20{background-color:"+r(c.a,.2)+"!important}.bg-brk-accent-30{background-color:"+r(c.a,.3)+"!important}.text-brk-bg{color:"+c.b+"!important}.bg-brk-bg{background-color:"+c.b+"!important}.ring-brk-section,.ring-brk-outline{--tw-ring-color:"+c.o+"!important}.border-brk-primary{border-color:"+c.p+"!important}.shadow-brk-primary\\\\/10{box-shadow:0 10px 15px -3px "+r(c.p,.1)+"!important}.shadow-brk-primary\\\\/20{box-shadow:0 10px 15px -3px "+r(c.p,.2)+"!important}.ring-brk-primary{--tw-ring-color:"+r(c.p,.2)+"!important}footer{background-color:"+c.b+"!important}footer p,footer span{color:"+c.m+"!important}"};
+  var g=function(c){return":root{--color-primary:"+c.p+";--color-on-primary:"+c.op+";--color-surface:"+c.s+";--color-background:"+c.b+";--color-on-surface:"+c.os+";--color-muted:"+c.m+";--color-accent:"+c.a+";--color-on-accent:"+(c.oa||c.op)+";--color-outline:"+c.o+"}.bg-brk-surface,.bg-brk-section{background-color:"+c.s+"!important}.bg-brk-background,.bg-brk-bg,.bg-brk-section-alt,body{background-color:"+c.b+"!important}.text-brk-on-surface,.text-brk-section{color:"+c.os+"!important}.text-brk-muted,.text-brk-section-secondary{color:"+c.m+"!important}.text-brk-primary{color:"+c.p+"!important;text-shadow:0 0 10px "+r(c.p,.25)+",0 0 20px "+r(c.p,.25)+"!important}.bg-brk-primary,.bg-brk-secondary{background-color:"+c.p+"!important}.bg-brk-primary:hover{filter:brightness(.9)}.text-brk-on-primary{color:"+c.op+"!important}.text-brk-accent{color:"+c.a+"!important}.bg-brk-accent{background-color:"+c.a+"!important}.text-brk-on-accent{color:"+(c.oa||c.op)+"!important}.bg-brk-on-accent{background-color:"+(c.oa||c.op)+"!important}.border-brk-outline,.border-brk-section{border-color:"+c.o+"!important}.bg-brk-accent-10{background-color:"+r(c.a,.1)+"!important}.bg-brk-accent-20{background-color:"+r(c.a,.2)+"!important}.bg-brk-accent-30{background-color:"+r(c.a,.3)+"!important}.text-brk-bg{color:"+c.b+"!important}.bg-brk-bg{background-color:"+c.b+"!important}.ring-brk-section,.ring-brk-outline{--tw-ring-color:"+c.o+"!important}.border-brk-primary{border-color:"+c.p+"!important}.shadow-brk-primary\\\\/10{box-shadow:0 10px 15px -3px "+r(c.p,.1)+"!important}.shadow-brk-primary\\\\/20{box-shadow:0 10px 15px -3px "+r(c.p,.2)+"!important}.ring-brk-primary{--tw-ring-color:"+r(c.p,.2)+"!important}footer{background-color:"+c.b+"!important}footer p,footer span{color:"+c.m+"!important}"};
   var saved=ALLOW_OVERRIDE?(localStorage.getItem("site-theme")||PROFILE_ID):PROFILE_ID;
   var theme=T[saved]||PROFILE;
   if(ALLOW_OVERRIDE&&saved==="custom"){
@@ -207,7 +267,21 @@ export default async function RootLayout({
 
 
   return (
-    <html lang="vi" suppressHydrationWarning>
+    <html
+      lang="vi"
+      suppressHydrationWarning
+      style={{
+        '--color-primary': profilePalette.p,
+        '--color-on-primary': profilePalette.op,
+        '--color-surface': profilePalette.s,
+        '--color-background': profilePalette.b,
+        '--color-on-surface': profilePalette.os,
+        '--color-muted': profilePalette.m,
+        '--color-accent': profilePalette.a,
+        '--color-on-accent': profilePalette.oa,
+        '--color-outline': profilePalette.o,
+      } as React.CSSProperties}
+    >
       <body
         className={`${beVietnamPro.variable} antialiased`}
         suppressHydrationWarning

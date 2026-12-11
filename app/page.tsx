@@ -19,7 +19,7 @@ import { getCurrentDeploymentBrand } from '@/lib/site-profile/deployment-runtime
 import Wi300Home from '@/components/wi300/Wi300Home'
 import Wi300PublicHome from '@/components/wi300/Wi300PublicHome'
 import { pageMetadata } from '@/lib/wi300/website-config'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { getHomepageSectionsConfig } from '@/lib/homepage-sections-server'
 import { groupHomepageCourses, summarizeLessonProgress } from '@/lib/homepage-grouping'
 
@@ -37,6 +37,20 @@ const getHomepageLanding = cache(async (landingId?: number, landingSlug?: string
 export async function generateMetadata(): Promise<Metadata> {
   const brand = await getCurrentDeploymentBrand()
   if (brand) return pageMetadata(brand, 'home')
+  const { getPagePresentation } = await import('@/lib/site-profile/presentation')
+  if (await getPagePresentation('home') === 'academy') {
+    const { getAcademySiteContext } = await import('@/lib/academy/context')
+    const context = await getAcademySiteContext()
+    if (context) return {
+      title: context.config.seo.title || context.profile.metaTitle || context.name,
+      description: context.description || undefined,
+      openGraph: {
+        title: context.config.seo.title || context.name,
+        description: context.description || undefined,
+        images: context.ogImageUrl ? [context.ogImageUrl] : undefined,
+      },
+    }
+  }
   const profile = await getCurrentSiteProfile()
   if (!profile) return { title: 'MFC' }
 
@@ -77,8 +91,48 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
     // Payment deep links keep server-verified session and enrollment data.
     return <Suspense fallback={<Wi300PublicHome brand={brand} />}><PaymentHome brand={brand} /></Suspense>
   }
+  const { getPagePresentation } = await import('@/lib/site-profile/presentation')
+  if (await getPagePresentation('home') === 'academy') {
+    const [
+      { getAcademySiteContext },
+      { getAcademyHomeData, getAcademyViewer },
+      { default: AcademyHome },
+      { default: AcademyScope },
+    ] = await Promise.all([
+      import('@/lib/academy/context'),
+      import('@/lib/academy/data'),
+      import('@/components/academy/AcademyHome'),
+      import('@/components/academy/AcademyScope'),
+    ])
+    const context = await getAcademySiteContext()
+    if (context) {
+      const params = await searchParams
+      const paymentCourseId = Number(Array.isArray(params?.paymentCourseId) ? params.paymentCourseId[0] : params?.paymentCourseId)
+      if (Number.isSafeInteger(paymentCourseId) && paymentCourseId > 0) {
+        const course = await prisma.course.findUnique({ where: { id: paymentCourseId }, select: { id_khoa: true } })
+        if (course) redirect(`/khoa-hoc/${course.id_khoa}`)
+      }
+      const [data, session] = await Promise.all([
+        getAcademyHomeData(context.profile, context.config),
+        getSession(),
+      ])
+      const courseIds = [
+        ...data.hot, ...data.newest,
+        ...data.categoryRows.flatMap(row => row.courses),
+      ].map(course => course.id)
+      const viewer = await getAcademyViewer(
+        session?.user?.id != null ? Number(session.user.id) : null,
+        courseIds,
+      )
+      return (
+        <AcademyScope style={context.style} dark={context.dark}>
+          <AcademyHome context={context} data={data} viewer={viewer} />
+        </AcademyScope>
+      )
+    }
+  }
   const session = await getSession()
-  
+
   // Resolve Site Profile theo hostname; localhost/host chưa khai báo fallback profile mặc định.
   const profile = await getCurrentSiteProfile()
   const safeProfile = profile || FALLBACK_PROFILE

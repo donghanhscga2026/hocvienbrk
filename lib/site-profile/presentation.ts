@@ -6,7 +6,8 @@ import type { DeploymentBrand } from '@/lib/site-profile/deployment-brand'
 import { getSiteRuntimeConfig } from '@/lib/site-profile/config'
 import { getCurrentSiteProfile } from '@/lib/site-profile/runtime'
 
-export type PagePresentation = 'wi300' | 'classic'
+export type PagePresentation = 'wi300' | 'classic' | 'academy'
+export type DeploymentVariant = 'classic' | 'wi300' | 'academy'
 
 /**
  * Khóa trang dùng cho quyết định hiển thị. Mỗi trang công khai/cá nhân có
@@ -15,6 +16,7 @@ export type PagePresentation = 'wi300' | 'classic'
 export type PageKey =
   | 'home'
   | 'courses'
+  | 'course-detail'
   | 'teachers'
   | 'teacher-detail'
   | 'products'
@@ -29,18 +31,32 @@ export type PageKey =
   | 'external-app'
   | 'my-space'
 
+/** Các màn đã có bản academy; trang còn lại luôn fallback classic. */
+export const ACADEMY_PAGE_KEYS: readonly PageKey[] = ['home', 'courses', 'course-detail']
+
+export function isAcademyDeployment(env: Record<string, string | undefined> = process.env) {
+  return env.SITE_VARIANT?.trim().toLowerCase() === 'academy'
+}
+
 /**
  * Quy tắc phân giải thuần (test gác cổng gọi trực tiếp hàm này):
- * lựa chọn theo từng trang của site (override) thắng mọi mặc định;
- * không có override thì theo deployment — có deployment brand wi300
- * dùng bản wi300, không có dùng bản classic của giautoandien.
+ * - Lựa chọn theo từng trang (override) thắng mặc định deployment, trừ
+ *   override academy trên trang chưa có bản academy thì fallback classic.
+ * - Không override: deployment wi300 → wi300, deployment academy → academy
+ *   cho ba màn đã hỗ trợ và classic cho trang còn lại, còn lại classic.
+ * Tham số deployment nhận boolean để tương thích lời gọi/test cũ
+ * (true = có deployment brand wi300).
  */
 export function resolvePagePresentation(
   override: PagePresentation | undefined,
-  hasDeploymentBrand: boolean,
+  deployment: boolean | DeploymentVariant,
+  pageKey?: PageKey,
 ): PagePresentation {
-  if (override) return override
-  return hasDeploymentBrand ? 'wi300' : 'classic'
+  const supported = !pageKey || ACADEMY_PAGE_KEYS.includes(pageKey)
+  if (override) return override === 'academy' && !supported ? 'classic' : override
+  const variant = deployment === true ? 'wi300' : deployment === false ? 'classic' : deployment
+  if (variant === 'academy') return supported ? 'academy' : 'classic'
+  return variant
 }
 
 /** Lựa chọn theo từng trang trong siteConfig (ui.pages) của SiteProfile hiện tại. */
@@ -56,24 +72,19 @@ async function getSitePageOverride(pageKey: PageKey): Promise<PagePresentation |
 }
 
 /**
- * Điểm rẽ nhánh hiển thị duy nhất giữa hai giao diện của nền tảng:
+ * Điểm rẽ nhánh hiển thị duy nhất giữa các giao diện của nền tảng:
  * logic xử lý và dữ liệu dùng chung, phần hiển thị tách riêng.
- *
- * GĐ2: quyết định chỉ dựa vào deployment brand (có brand → 'wi300',
- * không có → 'classic').
- *
- * GĐ3: tra thêm lựa chọn theo từng pageKey trong siteConfig của
- * SiteProfile hiện tại (ui.pages, xem getSiteRuntimeConfig trong
- * config.ts) — site đã chọn rõ 'wi300' hoặc 'classic' cho pageKey đó
- * thì lựa chọn của site thắng deployment brand; chưa chọn thì giữ
- * quy tắc GĐ2. Mặc định không đổi cho mọi site chưa đặt công tắc.
+ * Mặc định không đổi cho mọi site chưa đặt công tắc: có deployment brand
+ * wi300 → wi300, SITE_VARIANT=academy → academy ở các màn đã hỗ trợ,
+ * còn lại classic. Override ui.pages của site thắng deployment.
  */
 export async function getPagePresentation(pageKey: PageKey): Promise<PagePresentation> {
   const [override, brand] = await Promise.all([
     getSitePageOverride(pageKey),
     getCurrentDeploymentBrand(),
   ])
-  return resolvePagePresentation(override, !!brand)
+  const variant: DeploymentVariant = brand ? 'wi300' : isAcademyDeployment() ? 'academy' : 'classic'
+  return resolvePagePresentation(override, variant, pageKey)
 }
 
 /**
@@ -131,7 +142,7 @@ async function getOptInBrand(): Promise<DeploymentBrand | null> {
  * Brand để render nhánh wi300 của một trang: deployment brand nếu có;
  * nếu không có mà trang được chọn dùng bản wi300 qua công tắc ui.pages
  * thì dựng brand chọn-dùng từ SiteProfile hiện tại; trường hợp còn lại
- * (trang đang ở bản classic) trả null như trước.
+ * (trang đang ở bản classic/academy) trả null như trước.
  *
  * Lưu ý phạm vi: brand này chỉ đổi PHẦN NỘI DUNG trang. Khung shell
  * toàn site (header/footer Wi300Shell, Wi300BrandProvider ở layout)
