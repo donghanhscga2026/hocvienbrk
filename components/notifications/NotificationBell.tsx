@@ -85,8 +85,10 @@ function PlatformNotificationBell() {
   useEffect(() => {
     const check = () => { if (!document.hidden) void refresh() }
     check()
-    // [Tối ưu Vercel] 180 giây thay vì 60 giây: giảm 2/3 số lần gọi API thông báo nền mỗi tab.
-    const timer = window.setInterval(check, 180000)
+    // [Tối ưu Vercel] 300 giây: giảm số lần gọi API thông báo nền mỗi tab
+    // (60s → 180s ở đợt B → 300s ở gói triệt để 11/12/2026); vẫn kiểm tra
+    // ngay khi tab được focus/hiện lại nên thông báo không bị trễ cảm nhận.
+    const timer = window.setInterval(check, 300000)
     window.addEventListener('focus', check); document.addEventListener('visibilitychange', check)
     return () => { clearInterval(timer); pending.current?.abort(); pending.current = null; window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check) }
   }, [refresh, role])
