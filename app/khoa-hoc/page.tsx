@@ -22,11 +22,10 @@ export async function generateMetadata() {
   return brand ? pageMetadata(brand, 'courses') : { title: 'Khám phá khóa học' }
 }
 
-export default async function Page({
-  searchParams,
-}: {
+export default async function Page(props: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>
 }) {
+  const searchParams = props?.searchParams
   const presentation = await getPagePresentation('courses')
   if (presentation === 'academy') {
     const [
