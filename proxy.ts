@@ -245,12 +245,42 @@ function saveRefCookie(
     })
 }
 
+// [Tối ưu Vercel giai đoạn D 11/12/2026] Đo trên dashboard Usage: middleware
+// chiếm ~37% Fluid Active CPU và ~50% invocations vì proxy chạy trên gần như
+// mọi request, kể cả API máy-tự-gọi mà nhánh host nền tảng chỉ trả
+// NextResponse.next() ngay. Nay tách matcher theo host:
+// - Host nền tảng đã biết (giautoandien.io.vn, www, *.vercel.app, localhost):
+//   proxy chỉ chạy ở đường thật sự cần nó — trang chủ + đường một đoạn
+//   (chặn soft-404 slug, cookie affiliate, hoãn session Wi300), khu quản trị
+//   (lớp auth), /site-domain (chặn 404), đường dò quét (dotfile/file cấu
+//   hình), và mọi đường có ?ref= (cookie giới thiệu). API thường, trang
+//   nhiều đoạn, robots.txt, sw.js, manifest... không còn tốn lượt middleware.
+// - Mọi host còn lại (domain riêng của khách, kể cả host khai trong
+//   PLATFORM_HOSTS như wi300.vn): giữ nguyên matcher rộng cũ để việc phân
+//   giải + cấp quyền theo domain không đổi một ly.
+// Regex host neo hai đầu để domain lạ chứa chuỗi nền tảng không lọt vào
+// nhánh gọn. Nếu regex không khớp host nền tảng vì lý do nào đó, matcher
+// rộng phía dưới vẫn chạy như trước — hỏng theo hướng an toàn.
 export const config = {
     matcher: [
-        "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|woff|woff2)).*)",
-        // Các prefix API cần được proxy chặn theo role ADMIN (xem ADMIN_ONLY_PREFIXES ở trên)
-        "/api/admin/:path*",
-        "/api/sync-tca/:path*",
-        "/api/system-tree/:path*",
+        // Host nền tảng: chỉ các đường proxy thật sự xử lý.
+        { source: '/', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        { source: '/:slug([^/.]+)', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        { source: '/admin/:path*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        { source: '/dashboard/:path*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        { source: '/api/admin/:path*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        { source: '/api/sync-tca/:path*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        { source: '/api/system-tree/:path*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        { source: '/site-domain/:path*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        { source: '/:dot(\\.[^/]+)', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        { source: '/:dot(\\.[^/]+)/:rest*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        { source: '/:path*/:file([^/]+\\.(?:env|sql|bak|old|swp|swo|log|ini|conf|config|dist|save|orig|tmp))', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        // Cookie giới thiệu: mọi đường có ?ref= vẫn qua proxy như trước.
+        { source: '/:path*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }, { type: 'query', key: 'ref' }] },
+        // Host còn lại (domain riêng): matcher rộng nguyên trạng cũ.
+        {
+            source: "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|woff|woff2)).*)",
+            missing: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }],
+        },
     ],
 }

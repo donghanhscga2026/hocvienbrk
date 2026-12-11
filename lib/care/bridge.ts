@@ -15,8 +15,12 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 
 export const CARE_BRIDGE_DAILY_LIMIT = 200
 export const CARE_BRIDGE_SIGNATURE_WINDOW_MS = 5 * 60 * 1000
-/** Nhịp tim quá 3 phút không thấy = coi như bridge đang ngoại tuyến. */
-export const CARE_BRIDGE_ONLINE_WITHIN_MS = 3 * 60 * 1000
+/**
+ * Nhịp tim quá 11 phút không thấy = coi như bridge đang ngoại tuyến.
+ * (Giai đoạn D 11/12/2026: heartbeat giãn 60s -> 300s để cắt lượt gọi
+ * máy-tự-gọi, cửa sổ online nới tương ứng = 2 chu kỳ nhịp + biên.)
+ */
+export const CARE_BRIDGE_ONLINE_WITHIN_MS = 11 * 60 * 1000
 
 export type ZaloCommandStatus = 'QUEUED' | 'IN_FLIGHT' | 'SENT' | 'FAILED' | 'HELD' | 'CANCELLED'
 
