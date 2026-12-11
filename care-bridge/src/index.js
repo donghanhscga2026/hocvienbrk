@@ -24,8 +24,13 @@ import { ZaloConnection } from './zalo.js'
  * gửi lại lần nữa.
  */
 
-const HEARTBEAT_MS = 60_000
-const CLAIM_EVERY_MS = 20_000
+// [Tối ưu Vercel giai đoạn D 11/12/2026] Giãn nhịp hỏi website để cắt
+// lượt gọi máy-tự-gọi-máy: heartbeat 60s -> 300s (1.440 -> 288 lượt/ngày),
+// claim 20s -> 90s (4.320 -> 960 lượt/ngày). Độ trễ tối đa khi nhận lệnh
+// mới tăng từ ~20s lên ~90s — vẫn nhỏ hơn nhịp gửi chống khóa nick
+// 10-25s/tin. Chỉ có hiệu lực khi cầu nối máy Windows cập nhật bản này.
+const HEARTBEAT_MS = 300_000
+const CLAIM_EVERY_MS = 90_000
 const CLAIM_LIMIT = 5
 const RECONNECT_BASE_MS = 15_000
 const RECONNECT_MAX_MS = 5 * 60_000
