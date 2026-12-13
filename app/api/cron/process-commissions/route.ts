@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import prisma from "@/lib/prisma"
 import { CommissionStatus } from "@prisma/client"
+import { processPendingCommissions } from "@/lib/affiliate/process-commissions"
 
 // [OPTIMIZE] Xử lý tuần tự từng khoản hoa hồng đang chờ — có thể vượt giới
 // hạn thời gian mặc định khi số khoản tồn đọng lớn.
@@ -15,94 +16,23 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
         }
 
-        const now = new Date()
-        
-        // 1. Lấy tất cả commissions đang ở trạng thái PENDING và đã qua pendingDays
-        const pendingCommissions = await prisma.affiliateCommission.findMany({
-            where: {
-                status: CommissionStatus.PENDING,
-                availableAt: { lte: now }
-            },
-            include: {
-                affiliate: {
-                    select: { id: true }
-                }
-            }
-        })
+        // Logic + claim nguyên tử nằm ở lib dùng chung với runner Actions.
+        const { processed, skipped, total, errors } = await processPendingCommissions()
 
-        if (pendingCommissions.length === 0) {
-            return NextResponse.json({ 
-                message: 'No commissions to process',
-                processed: 0 
-            })
-        }
-
-        let processed = 0
-        const errors: string[] = []
-
-        // 2. Xử lý từng commission
-        for (const commission of pendingCommissions) {
-            try {
-                await prisma.$transaction(async (tx) => {
-                    // Cập nhật commission status
-                    await tx.affiliateCommission.update({
-                        where: { id: commission.id },
-                        data: { status: CommissionStatus.AVAILABLE }
-                    })
-
-                    // Cập nhật wallet: chuyển từ pendingBalance -> balance
-                    const wallet = await tx.affiliateWallet.findUnique({
-                        where: { userId: commission.affiliateId }
-                    })
-
-                    if (wallet) {
-                        await tx.affiliateWallet.update({
-                            where: { userId: commission.affiliateId },
-                            data: {
-                                balance: { increment: commission.netAmount },
-                                pendingBalance: { 
-                                    decrement: Math.min(commission.netAmount, wallet.pendingBalance) 
-                                },
-                                totalEarned: { increment: commission.netAmount }
-                            }
-                        })
-
-                        // Ghi transaction log
-                        await tx.affiliateTransaction.create({
-                            data: {
-                                walletId: wallet.id,
-                                amount: commission.netAmount,
-                                type: 'COMMISSION',
-                                description: (commission as any).kind === 'GRATITUDE'
-                                    ? `Hoa hồng tri ân đơn #${commission.conversionId}`
-                                    : `Hoa hồng trực tiếp đơn #${commission.conversionId}`,
-                                refId: String(commission.id),
-                                balanceBefore: wallet.balance,
-                                balanceAfter: wallet.balance + commission.netAmount
-                            }
-                        })
-                    }
-                })
-
-                processed++
-            } catch (error) {
-                errors.push(`Commission #${commission.id}: ${String(error)}`)
-            }
-        }
-
-        console.log(`[Cron] Processed ${processed}/${pendingCommissions.length} commissions`)
+        console.log(`[Cron] Processed ${processed}/${total} commissions (skipped ${skipped})`)
 
         return NextResponse.json({
-            message: 'Commissions processed',
+            message: total === 0 ? 'No commissions to process' : 'Commissions processed',
             processed,
-            total: pendingCommissions.length,
+            skipped,
+            total,
             errors: errors.length > 0 ? errors : undefined
         })
 
     } catch (error) {
         console.error('[Cron] Process commissions error:', error)
-        return NextResponse.json({ 
-            error: 'Internal server error' 
+        return NextResponse.json({
+            error: 'Internal server error'
         }, { status: 500 })
     }
 }
