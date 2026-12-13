@@ -70,11 +70,12 @@ export default function CrmCareZalo({ revision }: { revision: number }) {
     return () => abort.abort()
   }, [revision, refresh])
 
-  // Tự làm mới mỗi 20 giây khi panel đang mở và tab trình duyệt đang hiển thị —
+  // Tự làm mới mỗi 60 giây khi panel đang mở và tab trình duyệt đang hiển thị
+  // ([tối ưu Vercel gói S] giãn từ 20 giây; focus lại tab vẫn làm mới ngay) —
   // trạng thái bridge, hàng đợi lệnh và tin Zalo đến luôn mới mà không cần bấm nút làm mới.
   useEffect(() => {
     const check = () => { if (!document.hidden) setRefresh(value => value + 1) }
-    const timer = window.setInterval(check, 20000)
+    const timer = window.setInterval(check, 60000)
     window.addEventListener('focus', check); document.addEventListener('visibilitychange', check)
     return () => { clearInterval(timer); window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check) }
   }, [])

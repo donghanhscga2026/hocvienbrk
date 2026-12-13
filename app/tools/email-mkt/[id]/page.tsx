@@ -135,12 +135,13 @@ export default function CampaignDetailPage({ params }: { params: Promise<{ id: s
     if (!campaign) return
     const shouldPoll = campaign.status === 'RUNNING' || sending
     if (!shouldPoll) return
-    // [Tối ưu Vercel] Bỏ qua khi tab ẩn, giữ nguyên nhịp 5 giây lúc quản trị đang xem tiến độ gửi.
+    // [Tối ưu Vercel gói S] Nhịp 15 giây (giãn từ 5 giây) cho cả hai request
+    // tiến độ + nhật ký, bỏ qua khi tab ẩn.
     const interval = setInterval(() => {
       if (document.hidden) return
       fetchProgress()
       fetchLogs()
-    }, 5000)
+    }, 15000)
     return () => clearInterval(interval)
   }, [campaign?.status, sending])
 

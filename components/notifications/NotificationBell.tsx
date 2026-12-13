@@ -23,6 +23,7 @@ function PlatformNotificationBell() {
   const trigger = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const pending = useRef<AbortController | null>(null)
+  const lastFetchRef = useRef<{ userId: string | number; at: number } | null>(null)
   const dataRef = useRef<AccountFeed | null>(null)
   const openRef = useRef(false)
   const [feed, setFeed] = useState<AccountFeed | null>(null)
@@ -37,6 +38,7 @@ function PlatformNotificationBell() {
 
   const refresh = useCallback(async () => {
     if (userId == null || pending.current) return
+    lastFetchRef.current = { userId, at: Date.now() }
     const abort = new AbortController()
     pending.current = abort
     setLoading('initial')
@@ -79,19 +81,28 @@ function PlatformNotificationBell() {
 
   useEffect(() => {
     pending.current?.abort(); pending.current = null
+    lastFetchRef.current = null
     openRef.current = false
     writeFeed(null); setOpen(false); setLoading(null); setError('')
   }, [userId, role, writeFeed])
   useEffect(() => {
-    const check = () => { if (!document.hidden) void refresh() }
+    // [Tối ưu Vercel gói S] Focus/hiện lại tab chỉ refetch khi lần fetch gần
+    // nhất đã quá 60 giây — chuyển tab qua lại liên tục không còn gọi API
+    // mỗi lần. Lượt đầu (chưa fetch lần nào) và nhịp interval 300 giây vẫn
+    // chạy như cũ; bấm mở chuông/đánh dấu đã đọc vẫn refresh ngay.
+    const check = () => {
+      if (document.hidden) return
+      const last = lastFetchRef.current
+      if (last && last.userId === userId && Date.now() - last.at < 60_000) return
+      void refresh()
+    }
     check()
     // [Tối ưu Vercel] 300 giây: giảm số lần gọi API thông báo nền mỗi tab
-    // (60s → 180s ở đợt B → 300s ở gói triệt để 11/12/2026); vẫn kiểm tra
-    // ngay khi tab được focus/hiện lại nên thông báo không bị trễ cảm nhận.
+    // (60s → 180s ở đợt B → 300s ở gói triệt để 11/12/2026).
     const timer = window.setInterval(check, 300000)
     window.addEventListener('focus', check); document.addEventListener('visibilitychange', check)
     return () => { clearInterval(timer); pending.current?.abort(); pending.current = null; window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check) }
-  }, [refresh, role])
+  }, [refresh, role, userId])
 
   useEffect(() => {
     const node = dialog.current

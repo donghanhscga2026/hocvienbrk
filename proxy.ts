@@ -253,7 +253,7 @@ function saveRefCookie(
 //   proxy chỉ chạy ở đường thật sự cần nó — trang chủ + đường một đoạn
 //   (chặn soft-404 slug, cookie affiliate, hoãn session Wi300), khu quản trị
 //   (lớp auth), /site-domain (chặn 404), đường dò quét (dotfile/file cấu
-//   hình), và mọi đường có ?ref= (cookie giới thiệu). API thường, trang
+//   hình), và mọi đường có ?ref= ngoài /api/* (cookie giới thiệu). API thường, trang
 //   nhiều đoạn, robots.txt, sw.js, manifest... không còn tốn lượt middleware.
 // - Mọi host còn lại (domain riêng của khách, kể cả host khai trong
 //   PLATFORM_HOSTS như wi300.vn): giữ nguyên matcher rộng cũ để việc phân
@@ -275,8 +275,11 @@ export const config = {
         { source: '/:dot(\\.[^/]+)', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
         { source: '/:dot(\\.[^/]+)/:rest*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
         { source: '/:path*/:file([^/]+\\.(?:env|sql|bak|old|swp|swo|log|ini|conf|config|dist|save|orig|tmp))', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
-        // Cookie giới thiệu: mọi đường có ?ref= vẫn qua proxy như trước.
-        { source: '/:path*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }, { type: 'query', key: 'ref' }] },
+        // Cookie giới thiệu: mọi đường có ?ref= vẫn qua proxy như trước, trừ
+        // /api/* ([tối ưu Vercel gói S] API không cần cookie giới thiệu, tránh
+        // tốn lượt middleware cho request máy/API có gắn ref; API quản trị
+        // vẫn qua proxy nhờ các entry riêng phía trên).
+        { source: '/((?!api(?:/|$)).*)', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }, { type: 'query', key: 'ref' }] },
         // Host còn lại (domain riêng): matcher rộng nguyên trạng cũ.
         {
             source: "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|woff|woff2)).*)",

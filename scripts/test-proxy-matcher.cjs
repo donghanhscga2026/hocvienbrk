@@ -41,8 +41,10 @@ for (const host of ['wi300.vn', 'evilgiautoandien.io.vn', 'giautoandien.io.vn.ev
 }
 
 // 2) Entry gọn: đường cần proxy thì khớp, đường thường thì không.
+const refSource = sources.find((source) => source.includes('?!api'))
+ok(!!refSource, 'Có entry ?ref= loại trừ /api/* (gói S)')
 const slimMatchers = sources
-  .filter((source) => source !== '/:path*') // entry ?ref= xét riêng ở dưới
+  .filter((source) => source !== refSource) // entry ?ref= xét riêng ở dưới
   .map((source) => match(source.replaceAll('\\\\', '\\'), { decode: decodeURIComponent }))
 const slimMatches = (pathname) => slimMatchers.some((fn) => fn(pathname))
 for (const p of ['/', '/trang-tu-tao', '/khoa-hoc', '/login', '/admin', '/admin/users', '/dashboard/x',
@@ -56,6 +58,16 @@ for (const p of ['/api/care-bridge/claim', '/api/care-bridge/watch-status', '/ap
   ok(!slimMatches(p), 'Host nền tảng bỏ qua proxy: ' + p)
 }
 ok(configText.includes("{ type: 'query', key: 'ref' }"), 'Đường có ?ref= vẫn qua proxy để gắn cookie giới thiệu')
+// Entry ?ref= (gói S): khớp mọi đường thường nhưng không khớp /api/* —
+// API có gắn ref không còn tốn lượt middleware; slug bắt đầu bằng "api"
+// (ví dụ /apixyz) vẫn là trang thường nên vẫn khớp.
+const refMatcher = match(refSource.replaceAll('\\\\', '\\'), { decode: decodeURIComponent })
+for (const p of ['/', '/khoa-hoc/abc', '/login', '/apixyz', '/apiary/x']) {
+  ok(!!refMatcher(p), 'Đường ?ref= vẫn qua proxy: ' + p)
+}
+for (const p of ['/api', '/api/notifications', '/api/cron/web-push', '/api/webhooks/sepay']) {
+  ok(!refMatcher(p), 'API có ?ref= bỏ qua proxy: ' + p)
+}
 
 // 3) Matcher rộng (domain riêng) giữ nguyên độ phủ cũ.
 const broad = match(broadMatch[1].replaceAll('\\\\', '\\'), { decode: decodeURIComponent })
