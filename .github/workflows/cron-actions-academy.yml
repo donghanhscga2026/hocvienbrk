@@ -1,0 +1,55 @@
+name: Cron Actions academy (nhóm a)
+
+# Nhóm a: 5 job academy hằng ngày chạy thẳng trên GitHub Actions qua
+# scripts/cron-actions/run.ts, thay đường HTTP qua Vercel.
+#
+# Chỉ workflow_dispatch ở giai đoạn này: lịch tự động (cron theo nhịp ngày)
+# do Leo/parent quyết ở vòng sau, sau khi dispatch thử từng job cho CronRun
+# SUCCESS. Lịch HTTP hiện tại trong cron-jobs.yml (academy-daily-sync) và
+# vercel.json chưa gỡ — chỉ gỡ sau khi đường Actions chạy thử xanh.
+# Không đưa các job này vào matrix */15 của cron-actions.yml.
+#
+# Secret cần có trước khi dispatch: DATABASE_URL, DIRECT_URL và
+# YOUTUBE_API_KEY (riêng social-sync; cấp ở vòng sau).
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Job cần chạy thử'
+        required: true
+        type: choice
+        options:
+          - sales-ledger
+          - social-sync
+          - race-sync
+          - badge-awards
+          - baseline-reminders
+
+jobs:
+  cron:
+    if: ${{ vars.CRON_ACTIONS_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cài phụ thuộc
+        run: npm ci
+
+      - name: Chạy ${{ inputs.job }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          NEXT_PUBLIC_APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
+          AUTH_URL: ${{ secrets.AUTH_URL }}
+          TS_NODE_PROJECT: tsconfig.cron.json
+        run: |
+          npx ts-node --transpile-only -r tsconfig-paths/register \
+            scripts/cron-actions/run.ts "${{ inputs.job }}"
