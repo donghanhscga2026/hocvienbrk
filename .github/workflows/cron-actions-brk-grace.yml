@@ -6,11 +6,14 @@ name: Cron Actions brk grace (nhóm e)
 # nguyên tử từng thành viên còn nợ, chờ migration/PR riêng (xem
 # lib/brk/grace-cron.ts).
 #
-# Chỉ workflow_dispatch ở giai đoạn này: lịch tự động do Leo/parent quyết
-# ở vòng sau, sau khi dispatch thử cho CronRun SUCCESS. Lịch HTTP hiện
-# tại trong cron-jobs.yml chưa gỡ. Không đưa vào matrix */15.
+# Lịch Actions 17:05 UTC hằng ngày (thay lịch HTTP cron-jobs.yml,
+# đã gỡ 14/12/2026 sau dispatch thử success run 49180186713
+# processed=0). Khôi phục HTTP: revert PR gỡ lịch HTTP gói M.
+# Không đưa vào matrix */15.
 
 on:
+  schedule:
+    - cron: '5 17 * * *'
   workflow_dispatch:
 
 jobs:

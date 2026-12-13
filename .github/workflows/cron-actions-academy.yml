@@ -3,16 +3,18 @@ name: Cron Actions academy (nhóm a)
 # Nhóm a: 5 job academy hằng ngày chạy thẳng trên GitHub Actions qua
 # scripts/cron-actions/run.ts, thay đường HTTP qua Vercel.
 #
-# Chỉ workflow_dispatch ở giai đoạn này: lịch tự động (cron theo nhịp ngày)
-# do Leo/parent quyết ở vòng sau, sau khi dispatch thử từng job cho CronRun
-# SUCCESS. Lịch HTTP hiện tại trong cron-jobs.yml (academy-daily-sync) và
-# vercel.json chưa gỡ — chỉ gỡ sau khi đường Actions chạy thử xanh.
+# Lịch Actions 01:20 UTC hằng ngày (thay lịch HTTP cron-jobs.yml +
+# Vercel Cron vercel.json, đã gỡ 14/12/2026 sau dispatch thử 5/5 job
+# success: run 49180036009/49180075503/49180083637/49180091164/
+# 49180100243). Khôi phục HTTP: revert PR gỡ lịch HTTP gói M.
 # Không đưa các job này vào matrix */15 của cron-actions.yml.
 #
 # Secret cần có trước khi dispatch: DATABASE_URL, DIRECT_URL và
-# YOUTUBE_API_KEY (riêng social-sync; cấp ở vòng sau).
+# YOUTUBE_API_KEY (riêng social-sync; đã cấp đủ 14/12/2026).
 
 on:
+  schedule:
+    - cron: '20 1 * * *'
   workflow_dispatch:
     inputs:
       job:
@@ -31,18 +33,35 @@ jobs:
     if: ${{ vars.CRON_ACTIONS_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [sales-ledger, social-sync, race-sync, badge-awards, baseline-reminders]
     steps:
+      - name: Bỏ qua job không thuộc lượt này
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.job }}" != "${{ matrix.job }}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip == 'false'
 
       - uses: actions/setup-node@v7
+        if: steps.gate.outputs.skip == 'false'
         with:
           node-version: 22
           cache: npm
 
       - name: Cài phụ thuộc
+        if: steps.gate.outputs.skip == 'false'
         run: npm ci
 
-      - name: Chạy ${{ inputs.job }}
+      - name: Chạy ${{ matrix.job }}
+        if: steps.gate.outputs.skip == 'false'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
@@ -52,4 +71,4 @@ jobs:
           TS_NODE_PROJECT: tsconfig.cron.json
         run: |
           npx ts-node --transpile-only -r tsconfig-paths/register \
-            scripts/cron-actions/run.ts "${{ inputs.job }}"
+            scripts/cron-actions/run.ts "${{ matrix.job }}"

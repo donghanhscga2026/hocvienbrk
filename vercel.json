@@ -17,27 +17,5 @@
       "destination": "https://us06web.zoom.us/j/9789413193?pwd=LQDzDDqOWgb5pLk3RhCmFw3KuDUoIR.1",
       "permanent": false
     }
-  ],
-  "crons": [
-    {
-      "path": "/api/cron/sales-ledger",
-      "schedule": "15 1 * * *"
-    },
-    {
-      "path": "/api/cron/social-sync",
-      "schedule": "30 1 * * *"
-    },
-    {
-      "path": "/api/cron/race-sync",
-      "schedule": "45 1 * * *"
-    },
-    {
-      "path": "/api/cron/badge-awards",
-      "schedule": "0 2 * * *"
-    },
-    {
-      "path": "/api/cron/baseline-reminders",
-      "schedule": "15 2 * * *"
-    }
   ]
 }

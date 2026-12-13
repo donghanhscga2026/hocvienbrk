@@ -8,12 +8,11 @@ name: Affiliate daily (hoa hồng + vinh danh)
 #   - process-commissions: chỉ nhả các khoản đã tới hạn (idempotent).
 #   - affiliate-leaderboard: chốt kỳ trước nếu chưa chốt (idempotent) và
 #     tính lại kỳ hiện tại dạng tạm tính (ghi đè có kiểm soát).
-# Hai bước tương ứng trong job academy-daily-sync của cron-jobs.yml vẫn
-# giữ nguyên làm lưới dự phòng (đã có if: always()).
+# Gói M 14/12/2026: lịch HTTP đã gỡ, hai job chạy trên GitHub Actions
+# qua cron-actions-affiliate.yml (01:20 + 06:35 UTC) sau dispatch thử
+# success. File này giữ workflow_dispatch làm đường HTTP dự phòng
+# chạy tay. Khôi phục lịch HTTP: revert PR gỡ lịch HTTP gói M.
 on:
-  schedule:
-    - cron: '20 1 * * *'
-    - cron: '35 6 * * *'
   workflow_dispatch:
 
 jobs:
