@@ -213,6 +213,22 @@ async function runAffiliateLeaderboard() {
   return run()
 }
 
+
+
+// Nhóm d: mỗi job tự import() lib của mình (lazy). Cả hai đều có khóa lượt
+// ở tầng DB dùng chung với đường HTTP nên chạy song song không trùng.
+async function runMbtcaOrchestrator() {
+  const { runMbtcaCron } = await import('@/lib/brk/mbtca-cron')
+  return runMbtcaCron()
+}
+
+async function runBookingReminders() {
+  const { runBookingCron } = await import('@/lib/booking/cron')
+  return { success: true, ...await runBookingCron() }
+}
+
+
+
 const JOBS: Record<string, JobFn> = {
   'crm-automation': runCrmAutomation,
   'gmail-watch': runGmailWatch,
@@ -231,6 +247,12 @@ const JOBS: Record<string, JobFn> = {
   'affiliate-missing-commissions': runAffiliateMissingCommissions,
   'process-commissions': runProcessCommissions,
   'affiliate-leaderboard': runAffiliateLeaderboard,
+  'mbtca-orchestrator': runMbtcaOrchestrator,
+  'booking-reminders': runBookingReminders,
+}
+
+async function main() {
+  const jobName = process.argv[2]
 }
 
 async function main() {

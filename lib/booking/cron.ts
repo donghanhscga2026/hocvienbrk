@@ -6,12 +6,36 @@
  * chồng nhịp vẫn an toàn.
  */
 import prisma from '@/lib/prisma'
+import { acquireCronLock, releaseCronLock } from '@/lib/cron-logger'
 import { vnDateString } from './slots'
 import { reminderKindFor } from './policy'
 import { notifyBookingReminder } from './notify'
-import { notifyWaitlistForDate } from './service'
+import { notifyWaitlistForDate } from './waitlist'
 
+const LOCK_KEY = 'booking_reminders_lock'
+// Lớn hơn thời gian chạy thực tế của một lượt (nhắc tối đa 200 lịch +
+// quét 100 cặp chờ) để khóa treo chỉ mở lại khi lượt cũ chắc chắn đã chết.
+const LOCK_STALE_MS = 600_000
+
+/**
+ * Khóa lượt chống hai đường HTTP + GitHub Actions chạy song song trong
+ * giai đoạn chuyển đổi (nhóm d): cột mốc reminder*SentAt chống trùng ở
+ * mức từng lịch, nhưng hai lượt cùng quét vẫn có thể cùng gửi trước khi
+ * kịp ghi cột mốc. Không lấy được khóa thì trả skipped.
+ */
 export async function runBookingCron(now = new Date()) {
+  const gotLock = await acquireCronLock(LOCK_KEY, LOCK_STALE_MS)
+  if (!gotLock) {
+    return { skipped: true, reason: 'Đang có lượt chạy khác xử lý, bỏ qua để tránh nhắc trùng.' }
+  }
+  try {
+    return await runBookingCronLocked(now)
+  } finally {
+    await releaseCronLock(LOCK_KEY)
+  }
+}
+
+async function runBookingCronLocked(now: Date) {
   // 1) Nhả các lượt giữ chỗ đã hết 10 phút mà khách không hoàn tất —
   // các lượt này vô danh (chưa có email) nên chuyển sang đã hủy kèm lý do.
   const expiredHolds = await prisma.booking.updateMany({
