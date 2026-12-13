@@ -1,36 +1,39 @@
 /**
- * Chạy 4 cron nhịp 15 phút thẳng trên GitHub Actions, nối DB bằng
- * DATABASE_URL, thay cho đường HTTP qua Vercel (gói triệt để CPU Vercel
- * 11/12/2026). Logic dùng chung nguyên vẹn với các route
- * app/api/cron/{crm-automation,gmail-watch,process-email-campaigns,web-push}
- * — chỉ bỏ lớp xác thực HTTP (Actions giữ secret trong env) và ghi
- * CronRun với triggeredBy='GITHUB_ACTIONS' để phân biệt nguồn chạy.
+ * Chạy cron thẳng trên GitHub Actions, nối DB bằng DATABASE_URL, thay cho
+ * đường HTTP qua Vercel (gói triệt để CPU Vercel 11/12/2026). Logic dùng
+ * chung nguyên vẹn với các route app/api/cron/* — chỉ bỏ lớp xác thực HTTP
+ * (Actions giữ secret trong env) và ghi CronRun với
+ * triggeredBy='GITHUB_ACTIONS' để phân biệt nguồn chạy.
  *
- * Chống chạy trùng với đường HTTP dự phòng: khóa sẵn có của từng job
- * (advisory lock CRM, gmail_scan_lock, email_campaign_queue_lock,
- * SKIP LOCKED + lease của web-push) đều nằm ở tầng DB nên áp dụng cho
- * cả hai đường.
+ * PR-0 hạ tầng (nhóm a): registry lazy — mỗi job tự import() lib của mình
+ * khi được gọi. Trước đây mọi lib được import tĩnh ở đầu file nên một job
+ * kéo theo module chỉ chạy được trong Next (server-only/next/*) sẽ làm sập
+ * toàn bộ runner kể cả khi chạy job khác. Chỉ prisma được import tĩnh vì
+ * main() cần nó để ghi CronRun cho mọi job.
+ *
+ * Chống chạy trùng với đường HTTP dự phòng: khóa sẵn có của từng job đều
+ * nằm ở tầng DB nên áp dụng cho cả hai đường (advisory lock CRM,
+ * gmail_scan_lock, email_campaign_queue_lock, SKIP LOCKED + lease của
+ * web-push; nhóm academy idempotent theo dedupeKey/upsert/eventKey).
  *
  * Cách chạy: npx ts-node --transpile-only -r tsconfig-paths/register \
- *   --compiler-options '{"module":"CommonJS"}' scripts/cron-actions/run.ts <job>
- * job ∈ crm-automation | gmail-watch | process-email-campaigns | web-push
- *       | db-backup (gói M 13/12/2026, chỉ chạy tay qua workflow_dispatch:
- *         sao lưu JSON toàn bảng lên Supabase Storage như đường cũ
- *         /api/admin/backup, không còn chạy trong request Vercel;
- *         đường cũ vẫn giữ nguyên cho admin bấm tay)
+ *   --compiler-options '{"module":"CommonJS"}' scripts/cron-actions/run.ts <job> [--dry-run]
+ * job: crm-automation | gmail-watch | process-email-campaigns | web-push
+ *      | db-backup (chỉ chạy tay qua workflow_dispatch)
+ *      | sales-ledger | social-sync | race-sync | badge-awards
+ *      | baseline-reminders (nhóm a academy)
+ * (TS_NODE_PROJECT=tsconfig.cron.json đặt ở workflow.)
  */
-import { google } from 'googleapis'
 import prisma from '@/lib/prisma'
-import { acquireCronLock, releaseCronLock } from '@/lib/cron-logger'
-import { syncStudents } from '@/lib/crm/students'
-import { runAutomation } from '@/lib/crm/phase-three'
-import { processPaymentEmails } from '@/lib/auto-verify'
-import { runCampaignQueueUntilBudget } from '@/lib/email-campaign-runner'
-import { processWebPush } from '@/lib/web-push-worker'
 
-type JobName = 'crm-automation' | 'gmail-watch' | 'process-email-campaigns' | 'web-push' | 'db-backup'
+type JobOptions = { dryRun: boolean }
+type JobFn = (options: JobOptions) => Promise<unknown>
 
 async function runCrmAutomation() {
+  const [{ syncStudents }, { runAutomation }] = await Promise.all([
+    import('@/lib/crm/students'),
+    import('@/lib/crm/phase-three'),
+  ])
   const students = await syncStudents(prisma, { id: -1, role: 'ADMIN', name: 'CRM tự động' }, true)
   return { ...await runAutomation(prisma, true), students }
 }
@@ -40,6 +43,10 @@ async function runGmailWatch() {
   const missingEnv = requiredEnv.filter(key => !process.env[key])
   if (missingEnv.length > 0) throw new Error(`Thiếu biến môi trường: ${missingEnv.join(', ')}`)
 
+  const [{ google }, { processPaymentEmails }] = await Promise.all([
+    import('googleapis'),
+    import('@/lib/auto-verify'),
+  ])
   const oAuth2Client = new google.auth.OAuth2(
     process.env.GMAIL_CLIENT_ID,
     process.env.GMAIL_CLIENT_SECRET,
@@ -60,6 +67,10 @@ async function runGmailWatch() {
 }
 
 async function runProcessEmailCampaigns() {
+  const [{ acquireCronLock, releaseCronLock }, { runCampaignQueueUntilBudget }] = await Promise.all([
+    import('@/lib/cron-logger'),
+    import('@/lib/email-campaign-runner'),
+  ])
   const LOCK_KEY = 'email_campaign_queue_lock'
   const LOCK_STALE_MS = 280_000
   const gotLock = await acquireCronLock(LOCK_KEY, LOCK_STALE_MS)
@@ -92,6 +103,7 @@ async function runProcessEmailCampaigns() {
 }
 
 async function runWebPush() {
+  const { processWebPush } = await import('@/lib/web-push-worker')
   return processWebPush({ execute: true })
 }
 
@@ -118,16 +130,52 @@ async function runDbBackup() {
   return result
 }
 
-const JOBS: Record<JobName, () => Promise<unknown>> = {
+// Nhóm a: academy hằng ngày (trước đây HTTP qua cron-jobs.yml + vercel.json).
+// Lịch HTTP chưa gỡ trong nhánh này — chỉ gỡ sau khi dispatch thử từng job
+// trên Actions cho CronRun SUCCESS (vòng sau).
+
+async function runSalesLedger() {
+  const { syncSalesLedger } = await import('@/lib/sales-ledger/sync')
+  return { success: true, ...await syncSalesLedger() }
+}
+
+async function runSocialSync() {
+  // Cần YOUTUBE_API_KEY trong env Actions (secret cấp ở vòng sau).
+  const { syncAllConnectedAccounts } = await import('@/lib/social/youtube-sync')
+  return { success: true, ...await syncAllConnectedAccounts() }
+}
+
+async function runRaceSync() {
+  const { syncActiveRaces } = await import('@/lib/race/points-sync')
+  return { success: true, races: await syncActiveRaces() }
+}
+
+async function runBadgeAwards() {
+  const { awardBadgesForAllUsers } = await import('@/lib/badges/engine')
+  return { success: true, ...await awardBadgesForAllUsers() }
+}
+
+async function runBaselineReminders() {
+  const { runBaselineReminders: run } = await import('@/lib/baseline/reminder-runner')
+  return { success: true, ...await run() }
+}
+
+const JOBS: Record<string, JobFn> = {
   'crm-automation': runCrmAutomation,
   'gmail-watch': runGmailWatch,
   'process-email-campaigns': runProcessEmailCampaigns,
   'web-push': runWebPush,
   'db-backup': runDbBackup,
+  'sales-ledger': runSalesLedger,
+  'social-sync': runSocialSync,
+  'race-sync': runRaceSync,
+  'badge-awards': runBadgeAwards,
+  'baseline-reminders': runBaselineReminders,
 }
 
 async function main() {
-  const jobName = process.argv[2] as JobName
+  const jobName = process.argv[2]
+  const dryRun = process.argv.includes('--dry-run')
   const job = JOBS[jobName]
   if (!job) {
     console.error(`Job không hợp lệ: ${jobName}. Chọn một trong: ${Object.keys(JOBS).join(', ')}`)
@@ -143,7 +191,7 @@ async function main() {
   })
   const startTime = Date.now()
   try {
-    const result = await job()
+    const result = await job({ dryRun })
     const durationMs = Date.now() - startTime
     await prisma.cronRun.update({
       where: { id: run.id },
