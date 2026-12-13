@@ -1,0 +1,71 @@
+name: Cron Actions giờ (nhóm d)
+
+# Nhóm d: mbtca-orchestrator + booking-reminders chạy thẳng trên GitHub
+# Actions qua scripts/cron-actions/run.ts, thay đường HTTP qua Vercel.
+# Cả hai có khóa lượt ở tầng DB dùng chung với đường HTTP.
+#
+# Chỉ workflow_dispatch ở giai đoạn này: lịch HTTP mỗi giờ trong
+# cron-jobs.yml giữ nguyên; dispatch/lịch mỗi giờ trên Actions do
+# Leo/parent tạo ở vòng sau, sau khi dispatch thử từng job cho CronRun
+# SUCCESS rồi mới gỡ lịch HTTP. Không đưa vào matrix */15.
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Job cần chạy thử'
+        required: true
+        type: choice
+        options:
+          - mbtca-orchestrator
+          - booking-reminders
+
+jobs:
+  cron:
+    if: ${{ vars.CRON_ACTIONS_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cài phụ thuộc
+        run: npm ci
+
+      - name: Chạy ${{ inputs.job }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_SENDER_EMAIL: ${{ secrets.BREVO_SENDER_EMAIL }}
+          BREVO_SENDER_NAME: ${{ secrets.BREVO_SENDER_NAME }}
+          EMAIL_ENCRYPTION_KEY: ${{ secrets.EMAIL_ENCRYPTION_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_CHAT_ID_ACTIVATE: ${{ secrets.TELEGRAM_CHAT_ID_ACTIVATE }}
+          TELEGRAM_CHAT_ID_AFFILIATE: ${{ secrets.TELEGRAM_CHAT_ID_AFFILIATE }}
+          TELEGRAM_CHAT_ID_CHANGE: ${{ secrets.TELEGRAM_CHAT_ID_CHANGE }}
+          TELEGRAM_CHAT_ID_CRON: ${{ secrets.TELEGRAM_CHAT_ID_CRON }}
+          TELEGRAM_CHAT_ID_EMAIL: ${{ secrets.TELEGRAM_CHAT_ID_EMAIL }}
+          TELEGRAM_CHAT_ID_EMAIL_CAMPAIGN: ${{ secrets.TELEGRAM_CHAT_ID_EMAIL_CAMPAIGN }}
+          TELEGRAM_CHAT_ID_FAILED_LOGIN: ${{ secrets.TELEGRAM_CHAT_ID_FAILED_LOGIN }}
+          TELEGRAM_CHAT_ID_LESSON: ${{ secrets.TELEGRAM_CHAT_ID_LESSON }}
+          TELEGRAM_CHAT_ID_MFC_LOG: ${{ secrets.TELEGRAM_CHAT_ID_MFC_LOG }}
+          TELEGRAM_CHAT_ID_REGISTER: ${{ secrets.TELEGRAM_CHAT_ID_REGISTER }}
+          TELEGRAM_CHAT_ID_SURVEY: ${{ secrets.TELEGRAM_CHAT_ID_SURVEY }}
+          NEXT_PUBLIC_APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
+          AUTH_URL: ${{ secrets.AUTH_URL }}
+          TS_NODE_PROJECT: tsconfig.cron.json
+        run: |
+          npx ts-node --transpile-only -r tsconfig-paths/register \
+            scripts/cron-actions/run.ts "${{ inputs.job }}"

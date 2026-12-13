@@ -210,14 +210,18 @@ const policy = loadModule('lib/booking/policy.ts')
   ok(migration2.includes('Booking_status_startsAt_idx'), 'gd2: migration co index trang thai + gio bat dau cho cron')
 
   const service2 = fs.readFileSync(path.join(root, 'lib/booking/service.ts'), 'utf8')
-  for (const fn of ['getGuestBooking', 'guestCancelBooking', 'guestRescheduleBooking', 'joinWaitlist', 'notifyWaitlistForDate', 'listWaitlist', 'listMyBookings']) {
+  for (const fn of ['getGuestBooking', 'guestCancelBooking', 'guestRescheduleBooking', 'joinWaitlist', 'listWaitlist', 'listMyBookings']) {
     ok(service2.includes(`function ${fn}`), `gd2: service co ham ${fn}`)
   }
+  const waitlistLib = fs.readFileSync(path.join(root, 'lib/booking/waitlist.ts'), 'utf8')
+  ok(waitlistLib.includes('function notifyWaitlistForDate') && waitlistLib.includes('function hasAvailableSlot'), 'gd2: waitlist lib co ham moi danh sach cho')
+  ok(service2.includes("export { hasAvailableSlot, notifyWaitlistForDate } from './waitlist'"), 'gd2: service re-export waitlist cho noi goi cu')
   ok(service2.includes('reminder24SentAt: null') && service2.includes('reminder1SentAt: null'), 'gd2: doi lich dat lai moc nhac ve null')
   ok(service2.includes('notifyBookingCancelled') && service2.includes('notifyBookingRescheduled'), 'gd2: huy/doi lich co gui thong bao')
   const cronLib = fs.readFileSync(path.join(root, 'lib/booking/cron.ts'), 'utf8')
   ok(cronLib.includes('runBookingCron') && cronLib.includes('Giữ chỗ hết hạn'), 'gd2: cron don giu cho het han')
-  ok(cronLib.includes('reminderKindFor') && cronLib.includes('notifyWaitlistForDate'), 'gd2: cron nhac hen + quet danh sach cho')
+  ok(cronLib.includes('reminderKindFor') && cronLib.includes("from './waitlist'"), 'gd2: cron nhac hen + quet danh sach cho qua waitlist lib')
+  ok(cronLib.includes('booking_reminders_lock'), 'gd2: cron co khoa luot chong chay song song')
   const cronRoute = fs.readFileSync(path.join(root, 'app/api/cron/booking-reminders/route.ts'), 'utf8')
   ok(cronRoute.includes('CRON_SECRET') && cronRoute.includes('runBookingCron'), 'gd2: route cron khoa CRON_SECRET')
   for (const route of ['lookup', 'guest-cancel', 'guest-reschedule', 'waitlist']) {
