@@ -345,7 +345,7 @@ export async function POST(req: NextRequest) {
                 // đồng bộ phía trên. Mỗi khối bọc try/catch riêng: lỗi thông
                 // báo KHÔNG được làm hỏng webhook.
                 const notifyBankName = gateway || bankAccount.bankName || 'SePay';
-                after(async () => {
+                const notifyActivation = async () => {
                     try {
                         const { logActivity } = await import('@/lib/activity-logger');
                         await logActivity({
@@ -402,7 +402,15 @@ export async function POST(req: NextRequest) {
                             console.error(`⚠️ [SEPAY] Không gửi được email kích hoạt cho HV ${enrollment.userId}:`, mailErr);
                         }
                     }
-                });
+                };
+                try {
+                    after(notifyActivation);
+                } catch {
+                    // Ngoài request scope của Next (test/script gọi handler trực
+                    // tiếp) after() ném lỗi đồng bộ — chạy thông báo ngay tại
+                    // chỗ như trước gói M để không làm hỏng webhook.
+                    await notifyActivation();
+                }
 
                 break; // Xử lý xong 1 enrollment, thoát khỏi loop (1 giao dịch = 1 khóa học)
             } else {
