@@ -1,0 +1,54 @@
+name: Cron Actions affiliate (nhóm c)
+
+# Nhóm c: process-commissions + affiliate-leaderboard chạy thẳng trên
+# GitHub Actions qua scripts/cron-actions/run.ts, thay đường HTTP.
+# process-commissions đã có claim nguyên tử từng bản ghi (PR #408);
+# affiliate-leaderboard có khóa lượt trong lib — hai đường HTTP + Actions
+# chạy song song trong giai đoạn chuyển đổi không cộng ví/ghi snapshot trùng.
+#
+# Chỉ workflow_dispatch ở giai đoạn này: lịch tự động do Leo/parent quyết
+# ở vòng sau, sau khi dispatch thử từng job cho CronRun SUCCESS. Lịch HTTP
+# hiện tại (cron-jobs.yml academy-daily-sync + affiliate-daily.yml) chưa gỡ.
+# Không đưa các job này vào matrix */15 của cron-actions.yml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Job cần chạy thử'
+        required: true
+        type: choice
+        options:
+          - process-commissions
+          - affiliate-leaderboard
+
+jobs:
+  cron:
+    if: ${{ vars.CRON_ACTIONS_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cài phụ thuộc
+        run: npm ci
+
+      - name: Chạy ${{ inputs.job }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_CHAT_ID_AFFILIATE: ${{ secrets.TELEGRAM_CHAT_ID_AFFILIATE }}
+          TELEGRAM_CHAT_ID_CRON: ${{ secrets.TELEGRAM_CHAT_ID_CRON }}
+          NEXT_PUBLIC_APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
+          AUTH_URL: ${{ secrets.AUTH_URL }}
+          TS_NODE_PROJECT: tsconfig.cron.json
+        run: |
+          npx ts-node --transpile-only -r tsconfig-paths/register \
+            scripts/cron-actions/run.ts "${{ inputs.job }}"

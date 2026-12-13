@@ -190,6 +190,29 @@ async function runAffiliateMissingCommissions() {
   return scanMissingCommissions()
 }
 
+
+
+// Nhóm c: mỗi job tự import() lib của mình (lazy). process-commissions đã
+// có claim nguyên tử từng bản ghi từ PR #408 nên hai đường chạy song song
+// không cộng ví trùng; affiliate-leaderboard có khóa lượt trong lib.
+async function runProcessCommissions() {
+  const { processPendingCommissions } = await import('@/lib/affiliate/process-commissions')
+  const { processed, skipped, total, errors } = await processPendingCommissions()
+  return {
+    success: true,
+    message: total === 0 ? 'No commissions to process' : 'Commissions processed',
+    processed,
+    skipped,
+    total,
+    errors: errors.length > 0 ? errors : undefined,
+  }
+}
+
+async function runAffiliateLeaderboard() {
+  const { runAffiliateLeaderboard: run } = await import('@/lib/affiliate/leaderboard')
+  return run()
+}
+
 const JOBS: Record<string, JobFn> = {
   'crm-automation': runCrmAutomation,
   'gmail-watch': runGmailWatch,
@@ -206,6 +229,12 @@ const JOBS: Record<string, JobFn> = {
   'scan-bounces': runScanBounces,
   'care-reminders': runCareReminders,
   'affiliate-missing-commissions': runAffiliateMissingCommissions,
+  'process-commissions': runProcessCommissions,
+  'affiliate-leaderboard': runAffiliateLeaderboard,
+}
+
+async function main() {
+  const jobName = process.argv[2]
 }
 
 async function main() {
