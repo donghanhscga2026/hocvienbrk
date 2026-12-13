@@ -41,6 +41,7 @@ const {
   careBridgeSignature, verifyCareBridgeSignature, buildZaloIdempotencyKey,
   canTransitionCommand, decideClaim, isBridgeOnline,
   isBridgeQuietHours, isQuietHoursExceptionKey, courseIdForBridgeGroup,
+  shouldRecordClaimHeartbeat,
   CARE_BRIDGE_DAILY_LIMIT,
 } = bridge
 
@@ -194,7 +195,7 @@ ok(bridgeStore.includes('receiveGroupInbound') && bridgeStore.includes('zaloGrou
 ok(bridgeZalo.includes('ThreadType.Group') && bridgeZalo.includes('watchGroupIds') && bridgeZalo.includes('onGroupMessage'), 'bridge nghe tin nhóm theo danh sách theo dõi')
 ok(bridgeIndex.includes('handleGroupInbound') && bridgeIndex.includes('groupInbound'), 'tiến trình chính đẩy tin nhóm về website')
 ok(read('care-bridge/src/api-client.js').includes('/api/care-bridge/group-inbound'), 'bridge gọi được route tin nhóm')
-ok(read('care-bridge/src/config.js').includes("version: 'care-bridge@1.2.0'"), 'phiên bản bridge là 1.2.0')
+ok(read('care-bridge/src/config.js').includes("version: 'care-bridge@1.3.0'"), 'phiên bản bridge là 1.3.0 (gói M: claim thích ứng + gộp heartbeat)')
 
 /* 9) Đầu mối trạng thái cho cơ chế dò sự kiện (chỉ số đếm, không nội dung) */
 const watchStatusRoute = read('app/api/care-bridge/watch-status/route.ts')
@@ -202,5 +203,20 @@ ok(watchStatusRoute.includes('zaloCareInbound.findFirst') && watchStatusRoute.in
 ok(watchStatusRoute.includes('courseId: 97') && watchStatusRoute.includes('lesson97'), 'đầu mối trạng thái theo dõi bài học khóa 97')
 ok(!watchStatusRoute.includes('content') && !watchStatusRoute.includes('senderName') && !watchStatusRoute.includes('zaloMsgId'), 'đầu mối trạng thái KHÔNG chứa nội dung tin hay người gửi')
 ok(watchStatusRoute.includes('no-store'), 'đầu mối trạng thái tắt cache')
+
+/* 10) Gói M 13/12/2026 — claim kiêm heartbeat + nhịp thích ứng */
+ok(shouldRecordClaimHeartbeat(null, now) === true, 'chưa có mốc online → claim ghi mốc')
+ok(shouldRecordClaimHeartbeat('không-phải-ngày', now) === true, 'mốc online sai dạng → claim ghi lại')
+ok(shouldRecordClaimHeartbeat(new Date(nowMs - 90_000).toISOString(), now) === false, 'mốc mới 90 giây → không ghi lại (tiết chế ghi DB)')
+ok(shouldRecordClaimHeartbeat(new Date(nowMs - 200_000).toISOString(), now) === true, 'mốc đủ 200 giây → ghi lại')
+ok(shouldRecordClaimHeartbeat(new Date(nowMs - 240_000).toISOString(), now) === true, 'mốc 240 giây (nhịp claim chậm nhất) → ghi lại')
+ok(isBridgeOnline(new Date(nowMs - 270_000), now) === true, 'tuổi nhịp tim đỉnh ~270 giây khi rảnh vẫn trực tuyến (cửa sổ 11 phút giữ nguyên)')
+const bridgeIndexM = read('care-bridge/src/index.js')
+ok(bridgeIndexM.includes('CLAIM_STEPS_MS = [90_000, 150_000, 240_000]'), 'claim thích ứng 90 → 150 → 240 giây')
+ok(!bridgeIndexM.includes('heartbeatLoop'), 'bridge không còn vòng heartbeat riêng khi đang claim đều')
+ok(bridgeIndexM.includes('heartbeatOnce'), 'heartbeat dự phòng còn cho lúc phiên Zalo rớt + khởi động')
+ok(read('care-bridge/src/api-client.js').includes("claim: (limit) => signedPost('/api/care-bridge/commands/claim', { limit, version:"), 'claim gửi kèm phiên bản để ghi mốc online')
+ok(read('lib/care/bridge-store.ts').includes('shouldRecordClaimHeartbeat(state.lastHeartbeatAt, now)'), 'claim phía website cập nhật mốc online có tiết chế')
+ok(read('app/api/care-bridge/commands/claim/route.ts').includes('version: z.string().max(50).nullable().optional()'), 'route claim nhận version tùy chọn (bridge cũ vẫn qua)')
 
 console.log(`test-care-bridge: ${checks}/${checks} kiểm chứng PASS`)

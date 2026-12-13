@@ -7,7 +7,7 @@ import { careScopeCourseIds } from './queue'
 import { vnDateString, vnDayStartUtc } from './rules'
 import {
   CARE_BRIDGE_DAILY_LIMIT, buildZaloIdempotencyKey, canTransitionCommand, courseIdForBridgeGroup, decideClaim,
-  isBridgeOnline, isBridgeQuietHours, type ZaloCommandStatus,
+  isBridgeOnline, isBridgeQuietHours, shouldRecordClaimHeartbeat, type ZaloCommandStatus,
 } from './bridge'
 
 /**
@@ -199,8 +199,23 @@ const GROUP_POST_CLAIM_LIMIT = 5
  * Lệnh đăng nhóm đi cùng lượt nhưng không tính vào trần ngày của lệnh
  * gửi riêng (khối lượng rất nhỏ, tính chất thông báo lớp).
  */
-export async function claimCommands(requestedLimit: number, now = new Date()): Promise<ClaimResult> {
+export async function claimCommands(requestedLimit: number, now = new Date(), bridgeVersion: string | null = null): Promise<ClaimResult> {
   const state = await getBridgeState()
+  // Gói M 13/12/2026: claim kiêm heartbeat — bridge không còn gọi
+  // /heartbeat riêng khi đang lấy lệnh đều. Ghi mốc online có tiết chế
+  // (shouldRecordClaimHeartbeat) để không thêm lượt ghi DB vào mọi
+  // claim; vẫn ghi cả khi held (tắt khẩn cấp/trần ngày/giờ yên lặng)
+  // vì bridge còn sống. Lỗi ghi mốc không được chặn việc nhả lệnh.
+  if (shouldRecordClaimHeartbeat(state.lastHeartbeatAt, now)) {
+    try {
+      await saveBridgeState({
+        lastHeartbeatAt: now.toISOString(),
+        bridgeVersion: bridgeVersion ?? state.bridgeVersion,
+      })
+    } catch (error) {
+      console.error('[care-bridge claim] Không ghi được mốc online:', error instanceof Error ? error.name : 'Unknown error')
+    }
+  }
   const dayStart = vnDayStartUtc(vnDateString(now))
   const sentToday = await prisma.zaloCareCommand.count({
     where: { createdAt: { gte: dayStart }, status: { in: ['IN_FLIGHT', 'SENT'] } },

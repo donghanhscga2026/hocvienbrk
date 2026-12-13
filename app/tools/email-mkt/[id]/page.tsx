@@ -153,65 +153,33 @@ export default function CampaignDetailPage({ params }: { params: Promise<{ id: s
       .catch(() => {})
   }, [addSource])
 
-  const handleSendBatch = async () => {
+  // [Gói M 13/12/2026] Chỉ xếp hàng gửi nền: đặt campaign RUNNING cho
+  // hàng đợi process-email-campaigns trên GitHub Actions (nhịp 15 phút)
+  // tự gửi, không còn vòng lặp send-batch giữ request Vercel + tab
+  // trình duyệt chạy suốt quá trình gửi (kể cả chờ cooldown). Tiến độ
+  // vẫn tự cập nhật qua vòng poll 15 giây khi trạng thái RUNNING.
+  const handleStartSending = async () => {
     const isResume = (campaign?.sentCount || 0) > 0
     if (!confirm(isResume ? 'Tiếp tục gửi những email còn lại?' : 'Bắt đầu gửi chiến dịch này?')) return
     setSending(true)
-    setSendProgress('Đang khởi tạo...')
-
-    const batchSize = 20
-    let finished = false
-
+    setSendProgress('Đang xếp hàng gửi...')
     try {
-      await fetch(`/api/admin/campaigns/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'RUNNING' }),
-      })
-
-      while (!finished) {
-        const res = await fetch(`/api/admin/campaigns/${id}/send-batch`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ batchSize }),
-        })
-
-        if (!res.ok) {
-          let errData: any
-          try { errData = await res.json() } catch { errData = {} }
-          if (errData.needsCooldown) {
-            const pauseMin = errData.pauseMinutes || 7
-            setSendProgress(`⏸️ Pause ${pauseMin} phút (chờ sender hết cooldown)`)
-            await new Promise(r => setTimeout(r, pauseMin * 60 * 1000))
-            continue
-          }
-          setSendProgress(`Lỗi: ${errData.error || 'Lỗi không xác định'}`)
-          break
-        }
-
-        const data = await res.json()
-
-        if (data.needsCooldown) {
-          const pauseMin = data.pauseMinutes || 7
-          setSendProgress(`⏸️ Pause ${pauseMin} phút (đã gửi ${data.stats?.totalSent || 0})`)
-          await new Promise(r => setTimeout(r, pauseMin * 60 * 1000))
-          setSendProgress(`▶️ Tiếp tục gửi...`)
-          continue
-        }
-
-        finished = data.finished
-        fetchProgress()
-        fetchLogs()
-        await new Promise(r => setTimeout(r, 2000))
+      const res = await fetch(`/api/admin/campaigns/${id}/start`, { method: 'POST' })
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '')
+        let errMsg = errText
+        try { errMsg = JSON.parse(errText)?.error || errText } catch {}
+        setSendProgress(`Lỗi: ${errMsg || 'Lỗi không xác định'}`)
+        return
       }
-
-      setSendProgress(finished ? 'Hoàn tất!' : 'Đã dừng')
+      setSendProgress('Đã xếp hàng gửi nền — hệ thống tự gửi trong ít phút tới, có thể đóng trang này.')
       await fetchCampaign()
       await fetchLogs()
     } catch (err: any) {
       setSendProgress(`Lỗi: ${err.message}`)
+    } finally {
+      setSending(false)
     }
-    setSending(false)
   }
 
   const handleRestart = async () => {
@@ -235,7 +203,7 @@ export default function CampaignDetailPage({ params }: { params: Promise<{ id: s
       if (!res.ok) throw new Error(data.error || 'Lỗi không xác định')
       await fetchCampaign()
       await fetchLogs()
-      if (data.retried > 0) await handleSendBatch()
+      if (data.retried > 0) setSendProgress('Đã xếp hàng gửi lại email lỗi — hệ thống tự gửi nền trong ít phút tới.')
     } catch (err: any) {
       setSendProgress(`Lỗi gửi lại: ${err.message}`)
     }
@@ -475,7 +443,7 @@ export default function CampaignDetailPage({ params }: { params: Promise<{ id: s
 
           {campaign.status === 'DRAFT' && (
             <>
-              <Button onClick={handleSendBatch} disabled={sending}
+              <Button onClick={handleStartSending} disabled={sending}
                 className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2">
                 <Play className="w-4 h-4" /> {(campaign.sentCount || 0) > 0 ? 'Tiếp tục gửi' : 'Bắt đầu gửi'}
               </Button>
@@ -491,7 +459,7 @@ export default function CampaignDetailPage({ params }: { params: Promise<{ id: s
 
           {campaign.status === 'RUNNING' && (
             <>
-              <Button onClick={handleSendBatch} disabled={sending}
+              <Button onClick={handleStartSending} disabled={sending}
                 className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2">
                 <Play className="w-4 h-4" /> Gửi tiếp
               </Button>
