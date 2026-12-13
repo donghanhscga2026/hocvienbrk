@@ -229,6 +229,18 @@ async function runBookingReminders() {
 
 
 
+
+
+// Nhóm e: import() lazy — activation-service mang 'use server' và kéo
+// nhiều lib BRK; chỉ nạp khi job này được gọi để không ảnh hưởng job khác.
+// Khóa lượt brk_grace_processing_lock nằm trong lib dùng chung với route.
+async function runBrkGraceProcessing() {
+  const { runBrkGraceCron } = await import('@/lib/brk/grace-cron')
+  return runBrkGraceCron()
+}
+
+
+
 const JOBS: Record<string, JobFn> = {
   'crm-automation': runCrmAutomation,
   'gmail-watch': runGmailWatch,
@@ -249,6 +261,11 @@ const JOBS: Record<string, JobFn> = {
   'affiliate-leaderboard': runAffiliateLeaderboard,
   'mbtca-orchestrator': runMbtcaOrchestrator,
   'booking-reminders': runBookingReminders,
+  'brk-grace-processing': runBrkGraceProcessing,
+}
+
+async function main() {
+  const jobName = process.argv[2]
 }
 
 async function main() {
