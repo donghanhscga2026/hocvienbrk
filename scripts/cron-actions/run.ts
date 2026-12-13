@@ -160,6 +160,36 @@ async function runBaselineReminders() {
   return { success: true, ...await run() }
 }
 
+
+
+// Nhóm b: mỗi job tự import() lib của mình (lazy) để lib kéo theo module
+// chỉ chạy trong Next không làm sập các job khác của runner.
+async function runResetSenderQuota() {
+  const { resetSenderQuota } = await import('@/lib/email/reset-sender-quota')
+  return resetSenderQuota()
+}
+
+async function runBrkExpiration() {
+  const { runBrkExpiration: run } = await import('@/lib/brk/expiration')
+  return run()
+}
+
+async function runScanBounces() {
+  const { runScanBounces: run } = await import('@/lib/email/scan-bounces')
+  return run(3)
+}
+
+async function runCareReminders(options: { dryRun: boolean }) {
+  // Dispatch thử phải truyền --dry-run trước: lượt thật gửi nhắc cho học viên.
+  const { runCareCron } = await import('@/lib/care/cron')
+  return runCareCron(new Date(), { dryRun: options.dryRun })
+}
+
+async function runAffiliateMissingCommissions() {
+  const { scanMissingCommissions } = await import('@/lib/affiliate/missing-commissions')
+  return scanMissingCommissions()
+}
+
 const JOBS: Record<string, JobFn> = {
   'crm-automation': runCrmAutomation,
   'gmail-watch': runGmailWatch,
@@ -171,6 +201,11 @@ const JOBS: Record<string, JobFn> = {
   'race-sync': runRaceSync,
   'badge-awards': runBadgeAwards,
   'baseline-reminders': runBaselineReminders,
+  'reset-sender-quota': runResetSenderQuota,
+  'brk-expiration': runBrkExpiration,
+  'scan-bounces': runScanBounces,
+  'care-reminders': runCareReminders,
+  'affiliate-missing-commissions': runAffiliateMissingCommissions,
 }
 
 async function main() {
@@ -179,6 +214,11 @@ async function main() {
   const job = JOBS[jobName]
   if (!job) {
     console.error(`Job không hợp lệ: ${jobName}. Chọn một trong: ${Object.keys(JOBS).join(', ')}`)
+    process.exit(2)
+  }
+  if (dryRun && jobName !== 'care-reminders') {
+    // Tránh hiểu nhầm chạy thử trong khi job khác vẫn chạy thật.
+    console.error('--dry-run chỉ áp dụng cho care-reminders; job này không có chế độ chạy thử.')
     process.exit(2)
   }
   if (!process.env.DATABASE_URL) {
