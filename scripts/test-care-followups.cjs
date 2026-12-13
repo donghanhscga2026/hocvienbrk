@@ -122,7 +122,8 @@ ok(schema.includes('enum CareTemplateScope') && schema.includes('enum CareFollow
 const migration = fs.readFileSync(path.join(root, 'prisma/migrations/20261107143000_care_gd2_templates_followups/migration.sql'), 'utf8')
 ok(migration.includes('CREATE TABLE "CareTemplate"') && migration.includes('CREATE TABLE "CareFollowUp"'), 'migration: tạo đủ 2 bảng')
 const cron = fs.readFileSync(path.join(root, 'app/api/cron/care-reminders/route.ts'), 'utf8')
-ok(cron.includes('processDueFollowUps'), 'cron: care-reminders xử lý luôn hẹn giờ (tái dùng lịch 07:15)')
+const careCronLib = fs.readFileSync(path.join(root, 'lib/care/cron.ts'), 'utf8')
+ok(cron.includes('runCareCron') && careCronLib.includes('processDueFollowUps'), 'cron: care-reminders xử lý luôn hẹn giờ (tái dùng lịch 07:15)')
 const remind = fs.readFileSync(path.join(root, 'app/api/crm/care-today/remind/route.ts'), 'utf8')
 ok(remind.includes('templateId') && remind.includes('renderCareLibraryTemplate'), 'remind: nhận templateId + render ở server')
 for (const p of ['app/api/crm/care-templates/route.ts', 'app/api/crm/care-templates/[id]/route.ts', 'app/api/crm/care-followups/route.ts', 'app/api/crm/care-followups/[id]/route.ts', 'components/crm/CrmCareTemplates.tsx']) {

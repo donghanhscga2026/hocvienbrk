@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server"
-import { runCareReminders } from "@/lib/care/runner"
-import { processDueFollowUps } from "@/lib/care/followup-runner"
+import { runCareCron } from "@/lib/care/cron"
 
 /**
  * Cron Care Engine: quét 6 luật chăm sóc mỗi sáng và tự gửi nhắc cho
@@ -11,6 +10,7 @@ import { processDueFollowUps } from "@/lib/care/followup-runner"
  * theo ngày (1/3/7 ngày).
  * CRON_SECRET (Bearer). Mặc định chỉ chạy thử (dry-run, đếm số sẽ gửi);
  * chạy thật khi có ?execute=1 — cùng cơ chế với cron crm-automation.
+ * Logic nằm ở lib/care/cron.ts dùng chung với runner GitHub Actions.
  */
 async function handleCron(request: Request) {
   try {
@@ -20,10 +20,8 @@ async function handleCron(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     const execute = new URL(request.url).searchParams.get('execute') === '1'
-    const now = new Date()
-    const result = await runCareReminders(now, { dryRun: !execute })
-    const followUps = await processDueFollowUps(now, { dryRun: !execute })
-    return NextResponse.json({ success: true, ...result, followUps })
+    const result = await runCareCron(new Date(), { dryRun: !execute })
+    return NextResponse.json(result)
   } catch (error) {
     console.error('[CRON care-reminders] Error:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

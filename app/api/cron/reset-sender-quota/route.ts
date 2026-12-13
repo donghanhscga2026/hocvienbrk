@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { withCronLogging } from '@/lib/cron-logger'
-import prisma from "@/lib/prisma"
+import { resetSenderQuota } from '@/lib/email/reset-sender-quota'
 import { isAuthorizedRequest } from '@/lib/request-auth'
 
 async function handler(req: Request) {
@@ -10,14 +10,8 @@ async function handler(req: Request) {
   }
 
   try {
-    await prisma.emailSender.updateMany({
-      data: {
-        sentToday: 0,
-        lastResetAt: new Date(),
-      }
-    })
-
-    return NextResponse.json({ success: true, message: "Đã reset quota gửi email." })
+    const { success, message } = await resetSenderQuota()
+    return NextResponse.json({ success, message })
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 })
   }
