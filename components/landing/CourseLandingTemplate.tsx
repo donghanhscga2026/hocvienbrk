@@ -140,8 +140,11 @@ export default function CourseLandingTemplate({
     // tránh việc polling ở đây tự đóng mất modal (kể cả bước thankyou
     // có link nhóm Zalo cần khách bấm vào trước khi đóng).
     useEffect(() => {
-        if (!course?.id || hasActivated || isEnrolled || showRegistration) return
-        // [Tối ưu Vercel] 20 giây thay vì 10 giây + bỏ qua khi tab ẩn (đồng bộ PR #198).
+        // [Tối ưu Vercel gói S] Chỉ poll khi đã có enrollment PENDING (props
+        // lúc tải trang hoặc vừa đăng ký xong qua onEnrolled → localEnrollment).
+        // Khách ẩn danh/chưa ghi danh không còn gọi server action mỗi 20 giây.
+        if (!course?.id || hasActivated || isEnrolled || showRegistration || !isPending) return
+        // 20 giây + bỏ qua khi tab ẩn (đồng bộ PR #198).
         const interval = setInterval(async () => {
             if (document.hidden) return
             try {
@@ -156,7 +159,7 @@ export default function CourseLandingTemplate({
         }, 20_000)
         const timeout = setTimeout(() => clearInterval(interval), 20 * 60 * 1000)
         return () => { clearInterval(interval); clearTimeout(timeout) }
-    }, [course?.id, hasActivated, isEnrolled, showRegistration])
+    }, [course?.id, hasActivated, isEnrolled, showRegistration, isPending])
 
     const displayLessons = showAllLessons ? lessons : lessons.slice(0, 3)
     const hasMoreLessons = lessons.length > 3

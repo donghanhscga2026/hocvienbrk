@@ -1,5 +1,5 @@
 import Link from "next/link"
-import prisma from "@/lib/prisma"
+import { getLeaderboardPeriods, getLeaderboardSnapshot, type LeaderboardBadge } from "@/lib/affiliate/leaderboard-public"
 
 export const metadata = {
   title: 'Vinh danh Cộng tác viên | Học viện BRK',
@@ -26,12 +26,8 @@ export default async function VinhDanhPage({
   const params = await searchParams
   const mode = params.xep === 'hoa-hong' ? 'hoa-hong' : 'doanh-so'
 
-  // Các kỳ có dữ liệu
-  const periods = await prisma.leaderboardSnapshot.groupBy({
-    by: ['period'],
-    orderBy: { period: 'desc' },
-    take: 12
-  }).then(rs => rs.map(r => r.period))
+  // Các kỳ có dữ liệu (Data Cache 300 giây — xem lib/affiliate/leaderboard-public)
+  const periods = await getLeaderboardPeriods()
 
   const period = params.period || periods[0] || currentPrevMonth()
 
@@ -41,16 +37,9 @@ export default async function VinhDanhPage({
   const currentPeriod = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}`
   const isLivePeriod = period === currentPeriod
 
-  const snapshots = period
-    ? await prisma.leaderboardSnapshot.findMany({
-        where: { period },
-        include: {
-          user: { select: { id: true, name: true, image: true, showOnLeaderboard: true } }
-        },
-        orderBy: { rank: 'asc' },
-        take: 100
-      })
-    : []
+  const { entries: snapshots, badges: userBadges } = period
+    ? await getLeaderboardSnapshot(period)
+    : { entries: [], badges: [] }
 
   // Top hoa hồng: toàn bộ người có ghi nhận trong kỳ, sắp theo commissionEarned.
   // Top doanh số: chỉ người có doanh số qua link (gmv > 0) — nhóm hưởng hoa
@@ -59,14 +48,7 @@ export default async function VinhDanhPage({
     ? [...snapshots].sort((a, b) => b.commissionEarned - a.commissionEarned || a.rank - b.rank)
     : snapshots.filter((s) => s.gmv > 0)
 
-  const userIds = snapshots.map(s => s.userId)
-  const userBadges = userIds.length
-    ? await prisma.userBadge.findMany({
-        where: { userId: { in: userIds }, period },
-        include: { badge: true }
-      })
-    : []
-  const badgeMap = new Map<number, typeof userBadges>()
+  const badgeMap = new Map<number, LeaderboardBadge[]>()
   for (const ub of userBadges) {
     const arr = badgeMap.get(ub.userId) || []
     arr.push(ub)
@@ -182,8 +164,8 @@ export default async function VinhDanhPage({
           {badges.length > 0 && (
             <div className="flex justify-center gap-1.5 mt-3">
               {badges.map((ub) => (
-                <span key={ub.id} title={ub.badge.description || ub.badge.name}
-                  className="text-2xl">{ub.badge.icon || '🏅'}</span>
+                <span key={ub.id} title={ub.description || ub.name}
+                  className="text-2xl">{ub.icon || '🏅'}</span>
               ))}
             </div>
           )}
@@ -399,8 +381,8 @@ export default async function VinhDanhPage({
                         </div>
                         <div className="flex gap-1.5 shrink-0">
                           {badges.map((ub) => (
-                            <span key={ub.id} title={ub.badge.description || ub.badge.name}
-                              className="text-xl">{ub.badge.icon || '🏅'}</span>
+                            <span key={ub.id} title={ub.description || ub.name}
+                              className="text-xl">{ub.icon || '🏅'}</span>
                           ))}
                         </div>
                       </div>

@@ -81,10 +81,14 @@ export default function CoursePageView({
   }, [])
 
   // ── Passive polling when payment modal is NOT open (background check) ────
+  // [Tối ưu Vercel gói S] Chỉ poll khi đã có enrollment PENDING (từ props lúc
+  // tải trang hoặc vừa đăng ký xong — RegistrationFlowModal báo qua
+  // onEnrolled → localEnrollment). Khách ẩn danh/chưa ghi danh không còn
+  // gọi server action mỗi 20 giây; khi modal đang mở, chính modal tự poll.
+  const isPendingEnrollment = effectiveEnrollment?.status === 'PENDING'
   React.useEffect(() => {
-    if (!course?.id || hasActivated || isEnrolled || showRegistration) return
-    // [Tối ưu Vercel] 20 giây thay vì 10 giây + bỏ qua khi tab ẩn: giảm số lần
-    // gọi server action nền cho khách đang xem trang khóa học (đồng bộ PR #198).
+    if (!course?.id || hasActivated || isEnrolled || showRegistration || !isPendingEnrollment) return
+    // 20 giây + bỏ qua khi tab ẩn (đồng bộ PR #198).
     const interval = setInterval(async () => {
       if (document.hidden) return
       try {
@@ -98,7 +102,7 @@ export default function CoursePageView({
     }, 20_000)
     const timeout = setTimeout(() => clearInterval(interval), 20 * 60 * 1000)
     return () => { clearInterval(interval); clearTimeout(timeout) }
-  }, [course?.id, hasActivated, isEnrolled, showRegistration, router])
+  }, [course?.id, hasActivated, isEnrolled, showRegistration, isPendingEnrollment, router])
 
   // ── Action handler (called by sections) ──────────────────────────────────
   const handleAction = (actionType: string, target?: string, extra?: Record<string, string>) => {

@@ -38,9 +38,12 @@ export default function ServiceQuotePanel({ requestId, staff }: { requestId: str
   useEffect(() => {
     if (!awaitingPayment) return
     const controller = new AbortController()
-    // [Tối ưu Vercel] Bỏ qua lượt tải lại khi tab ẩn, giữ nguyên nhịp 15 giây khi đang xem.
-    const timer = setInterval(() => { if (!document.hidden) void read(controller.signal).then(setData).catch(() => {}) }, 15000)
-    return () => { clearInterval(timer); controller.abort() }
+    // [Tối ưu Vercel gói S] Nhịp 30 giây (giãn từ 15 giây), bỏ qua khi tab ẩn,
+    // và trần chờ 20 phút: quá trần thì dừng poll nền, khách bấm "Tải lại báo
+    // giá" khi cần — tránh tab mở quên cả ngày vẫn gọi API đều đặn.
+    const timer = setInterval(() => { if (!document.hidden) void read(controller.signal).then(setData).catch(() => {}) }, 30000)
+    const cap = setTimeout(() => clearInterval(timer), 20 * 60 * 1000)
+    return () => { clearInterval(timer); clearTimeout(cap); controller.abort() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, awaitingPayment])
   useEffect(() => {
