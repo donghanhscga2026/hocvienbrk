@@ -26,11 +26,18 @@ import { ZaloConnection } from './zalo.js'
 
 // [Tối ưu Vercel giai đoạn D 11/12/2026] Giãn nhịp hỏi website để cắt
 // lượt gọi máy-tự-gọi-máy: heartbeat 60s -> 300s (1.440 -> 288 lượt/ngày),
-// claim 20s -> 90s (4.320 -> 960 lượt/ngày). Độ trễ tối đa khi nhận lệnh
-// mới tăng từ ~20s lên ~90s — vẫn nhỏ hơn nhịp gửi chống khóa nick
-// 10-25s/tin. Chỉ có hiệu lực khi cầu nối máy Windows cập nhật bản này.
-const HEARTBEAT_MS = 300_000
-const CLAIM_EVERY_MS = 90_000
+// claim 20s -> 90s (4.320 -> 960 lượt/ngày).
+// [Gói M 13/12/2026] Gộp heartbeat vào claim (website cập nhật mốc
+// online ngay ở lượt claim) và claim thích ứng: có lệnh -> nhịp nhanh
+// 90 giây; hàng đợi trống/bị giữ/lỗi -> giãn dần 90 -> 150 -> 240 giây.
+// Trần 240 giây giữ độ trễ lệnh tương tác học viên dưới ~5 phút (lệnh
+// nhắc lớp 97 gửi trước mốc 1 giờ nên trễ vài phút không sao). Rảnh
+// hoàn toàn 24 giờ: ~360 lượt/ngày thay vì ~1.248 (claim 960 +
+// heartbeat 288). Heartbeat riêng chỉ còn dùng khi phiên Zalo đang
+// rớt (không claim được vì lấy lệnh về cũng không gửi được) để website
+// vẫn biết tiến trình bridge còn sống. Chỉ có hiệu lực khi cầu nối máy
+// Windows cập nhật bản này và khởi động lại.
+const CLAIM_STEPS_MS = [90_000, 150_000, 240_000]
 const CLAIM_LIMIT = 5
 const RECONNECT_BASE_MS = 15_000
 const RECONNECT_MAX_MS = 5 * 60_000
@@ -107,21 +114,21 @@ async function handleGroupInbound(message) {
   }
 }
 
-async function heartbeatLoop() {
-  for (;;) {
-    try {
-      const state = await bridgeApi.heartbeat()
-      if (typeof state?.killSwitch === 'boolean' && state.killSwitch !== killSwitch) {
-        killSwitch = state.killSwitch
-        console.log(killSwitch
-          ? '[care-bridge] Website báo TẮT KHẨN CẤP — dừng lấy lệnh mới.'
-          : '[care-bridge] Công tắc khẩn cấp đã tắt — tiếp tục lấy lệnh.')
-      }
-    } catch (error) {
-      if (error?.status === 503) console.error('[care-bridge] Website chưa cấu hình CARE_BRIDGE_SECRET — bridge chưa hoạt động được.')
-      else console.warn('[care-bridge] Nhịp tim thất bại:', error?.message || error)
+/** Heartbeat dự phòng: chỉ gọi khi phiên Zalo đang rớt (claimLoop
+ * không claim được) hoặc 1 lần lúc khởi động để đăng ký phiên bản.
+ * Bình thường mốc online đi kèm lượt claim. */
+async function heartbeatOnce() {
+  try {
+    const state = await bridgeApi.heartbeat()
+    if (typeof state?.killSwitch === 'boolean' && state.killSwitch !== killSwitch) {
+      killSwitch = state.killSwitch
+      console.log(killSwitch
+        ? '[care-bridge] Website báo TẮT KHẨN CẤP — dừng lấy lệnh mới.'
+        : '[care-bridge] Công tắc khẩn cấp đã tắt — tiếp tục lấy lệnh.')
     }
-    await sleep(HEARTBEAT_MS)
+  } catch (error) {
+    if (error?.status === 503) console.error('[care-bridge] Website chưa cấu hình CARE_BRIDGE_SECRET — bridge chưa hoạt động được.')
+    else console.warn('[care-bridge] Nhịp tim thất bại:', error?.message || error)
   }
 }
 
@@ -169,21 +176,44 @@ async function sendGroupPost(post) {
 }
 
 async function claimLoop() {
+  // Bậc nhịp hiện tại trong CLAIM_STEPS_MS: 0 = nhanh nhất (90 giây).
+  let step = 0
   for (;;) {
-    await sleep(CLAIM_EVERY_MS)
-    if (!zalo || sending || killSwitch) continue
+    await sleep(CLAIM_STEPS_MS[step])
+    if (sending) continue
+    if (!zalo) {
+      // Phiên Zalo chưa sẵn sàng (đang kết nối lần đầu): không claim
+      // (lấy lệnh về cũng không gửi được, lệnh sẽ kẹt IN_FLIGHT) —
+      // heartbeat dự phòng để website biết tiến trình còn sống và
+      // bridge biết trạng thái tắt khẩn cấp.
+      await heartbeatOnce()
+      step = CLAIM_STEPS_MS.length - 1
+      continue
+    }
+    // Kể cả khi killSwitch đang bật vẫn claim: website trả held và
+    // bridge biết ngay khi công tắc được tắt (trước đây việc này do
+    // vòng heartbeat riêng đảm nhiệm).
     let result
     try {
       result = await bridgeApi.claim(CLAIM_LIMIT)
     } catch (error) {
       console.warn('[care-bridge] Lấy lệnh thất bại:', error?.message || error)
+      step = Math.min(step + 1, CLAIM_STEPS_MS.length - 1)
       continue
     }
-    if (typeof result?.killSwitch === 'boolean') killSwitch = result.killSwitch
-    if (result?.held) continue
+    if (typeof result?.killSwitch === 'boolean' && result.killSwitch !== killSwitch) {
+      killSwitch = result.killSwitch
+      console.log(killSwitch
+        ? '[care-bridge] Website báo TẮT KHẨN CẤP — dừng lấy lệnh mới.'
+        : '[care-bridge] Công tắc khẩn cấp đã tắt — tiếp tục lấy lệnh.')
+    }
     const commands = Array.isArray(result?.commands) ? result.commands : []
     const groupPosts = Array.isArray(result?.groupPosts) ? result.groupPosts : []
-    if (commands.length === 0 && groupPosts.length === 0) continue
+    if (result?.held || (commands.length === 0 && groupPosts.length === 0)) {
+      step = Math.min(step + 1, CLAIM_STEPS_MS.length - 1)
+      continue
+    }
+    step = 0
     sending = true
     try {
       const jobs = [
@@ -252,7 +282,7 @@ async function scheduleReconnect() {
 async function main() {
   console.log(`[care-bridge] Khởi động ${config.version} · API: ${config.apiBase}`)
   fs.mkdirSync(config.dataDir, { recursive: true })
-  void heartbeatLoop()
+  void heartbeatOnce()
   void claimLoop()
   setInterval(() => { void syncDirectory() }, DIRECTORY_SYNC_MS)
   await connectZalo()

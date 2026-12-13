@@ -18,9 +18,28 @@ export const CARE_BRIDGE_SIGNATURE_WINDOW_MS = 5 * 60 * 1000
 /**
  * Nhịp tim quá 11 phút không thấy = coi như bridge đang ngoại tuyến.
  * (Giai đoạn D 11/12/2026: heartbeat giãn 60s -> 300s để cắt lượt gọi
- * máy-tự-gọi, cửa sổ online nới tương ứng = 2 chu kỳ nhịp + biên.)
+ * máy-tự-gọi, cửa sổ online nới tương ứng = 2 chu kỳ nhịp + biên.
+ * Gói M 13/12/2026: heartbeat gộp vào claim thích ứng 90→150→240 giây,
+ * mốc online cập nhật tối đa mỗi 200 giây ở khâu claim — tuổi nhịp tim
+ * đỉnh ~270 giây khi rảnh, vẫn xa dưới cửa sổ 11 phút nên giữ nguyên
+ * ngưỡng, không báo ngoại tuyến oan và không chậm cảnh báo thật.)
  */
 export const CARE_BRIDGE_ONLINE_WITHIN_MS = 11 * 60 * 1000
+
+/**
+ * Gói M 13/12/2026 — claim kiêm heartbeat: chỉ ghi mốc online khi mốc
+ * cũ đã quá 200 giây (hoặc chưa có/không đọc được), tránh thêm 1 lượt
+ * ghi DB vào mọi claim ở nhịp nhanh 90 giây. Claim ở nhịp chậm nhất
+ * 240 giây luôn ghi, nên tuổi nhịp tim không vượt ~270 giây.
+ */
+export const CARE_BRIDGE_CLAIM_HEARTBEAT_MIN_GAP_MS = 200_000
+
+export function shouldRecordClaimHeartbeat(lastHeartbeatAt: string | null, now: Date): boolean {
+  if (!lastHeartbeatAt) return true
+  const at = new Date(lastHeartbeatAt).getTime()
+  if (!Number.isFinite(at)) return true
+  return now.getTime() - at >= CARE_BRIDGE_CLAIM_HEARTBEAT_MIN_GAP_MS
+}
 
 export type ZaloCommandStatus = 'QUEUED' | 'IN_FLIGHT' | 'SENT' | 'FAILED' | 'HELD' | 'CANCELLED'
 

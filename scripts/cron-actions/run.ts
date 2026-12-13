@@ -14,6 +14,10 @@
  * Cách chạy: npx ts-node --transpile-only -r tsconfig-paths/register \
  *   --compiler-options '{"module":"CommonJS"}' scripts/cron-actions/run.ts <job>
  * job ∈ crm-automation | gmail-watch | process-email-campaigns | web-push
+ *       | db-backup (gói M 13/12/2026, chỉ chạy tay qua workflow_dispatch:
+ *         sao lưu JSON toàn bảng lên Supabase Storage như đường cũ
+ *         /api/admin/backup, không còn chạy trong request Vercel;
+ *         đường cũ vẫn giữ nguyên cho admin bấm tay)
  */
 import { google } from 'googleapis'
 import prisma from '@/lib/prisma'
@@ -24,7 +28,7 @@ import { processPaymentEmails } from '@/lib/auto-verify'
 import { runCampaignQueueUntilBudget } from '@/lib/email-campaign-runner'
 import { processWebPush } from '@/lib/web-push-worker'
 
-type JobName = 'crm-automation' | 'gmail-watch' | 'process-email-campaigns' | 'web-push'
+type JobName = 'crm-automation' | 'gmail-watch' | 'process-email-campaigns' | 'web-push' | 'db-backup'
 
 async function runCrmAutomation() {
   const students = await syncStudents(prisma, { id: -1, role: 'ADMIN', name: 'CRM tự động' }, true)
@@ -91,11 +95,35 @@ async function runWebPush() {
   return processWebPush({ execute: true })
 }
 
+async function runDbBackup() {
+  // Đích lưu giữ nguyên như đường cũ: Supabase Storage bucket 'uploads',
+  // tiền tố backups/ (lib/backup-service.ts). Thiếu cấu hình Supabase
+  // thì backup-service sẽ rơi về ghi ổ đĩa local — trên runner Actions
+  // đĩa là tạm, bản sao lưu sẽ mất mà vẫn báo thành công, nên chặn
+  // ngay tại đây và nêu đúng tên secret còn thiếu.
+  // lib/supabase.ts chỉ đọc NEXT_PUBLIC_SUPABASE_URL /
+  // NEXT_PUBLIC_SUPABASE_ANON_KEY nên kiểm tra đúng 2 tên này.
+  const requiredEnv = ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY']
+  const missingEnv = requiredEnv.filter(key => !process.env[key])
+  if (missingEnv.length > 0) {
+    throw new Error(`Thiếu secret GitHub Actions cho sao lưu DB: ${missingEnv.join(', ')} — chưa sao lưu, không ghi đĩa tạm của runner.`)
+  }
+  // Import động sau khi kiểm tra env: lib/supabase.ts tạo client ngay
+  // lúc import và sẽ ném lỗi nếu thiếu URL/key, làm hỏng cả các job khác.
+  const { createBackup } = await import('@/lib/backup-service')
+  const result = await createBackup('json')
+  if (!result.success) {
+    throw new Error(result.error || 'Sao lưu DB thất bại không rõ lý do.')
+  }
+  return result
+}
+
 const JOBS: Record<JobName, () => Promise<unknown>> = {
   'crm-automation': runCrmAutomation,
   'gmail-watch': runGmailWatch,
   'process-email-campaigns': runProcessEmailCampaigns,
   'web-push': runWebPush,
+  'db-backup': runDbBackup,
 }
 
 async function main() {

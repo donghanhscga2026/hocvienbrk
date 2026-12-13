@@ -76,6 +76,9 @@ export async function PATCH(
     }
 
     const data = await req.json();
+    // Chỉ cập nhật trường client thật sự gửi: trước đây PATCH chỉ đổi
+    // trạng thái (tạm dừng) vẫn ghi totalRecipients về 0 và ép status
+    // về DRAFT khi thiếu trường. Prisma bỏ qua giá trị undefined.
     const updated = await prisma.emailCampaign.update({
       where: { id },
       data: {
@@ -86,8 +89,8 @@ export async function PATCH(
         recipientCsvData: data.recipientCsvData,
         subject: data.subject,
         htmlContent: data.htmlContent,
-        status: data.status || "DRAFT", // Mặc định về Draft nếu sửa nội dung quan trọng
-        totalRecipients: data.totalRecipients || 0,
+        status: data.status,
+        totalRecipients: data.totalRecipients,
       }
     });
     return NextResponse.json(updated);

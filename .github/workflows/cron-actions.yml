@@ -11,6 +11,12 @@ name: Cron Actions (ngoài Vercel)
 # HTTP tương ứng trong cron-jobs.yml ở một PR riêng.
 # Khóa chống chạy trùng nằm ở tầng DB nên hai đường chạy song song
 # trong giai đoạn chuyển đổi không gây gửi trùng.
+#
+# Gói M 13/12/2026: thêm job db-backup CHỈ chạy tay
+# (workflow_dispatch) — sao lưu JSON toàn bảng lên Supabase Storage
+# ngoài Vercel. Lịch 15 phút tự bỏ qua job này. Cần thêm 2 secret
+# NEXT_PUBLIC_SUPABASE_URL + NEXT_PUBLIC_SUPABASE_ANON_KEY; thiếu thì
+# job báo đúng tên secret và dừng, không ghi đĩa tạm của runner.
 
 on:
   schedule:
@@ -26,21 +32,24 @@ on:
           - gmail-watch
           - process-email-campaigns
           - web-push
+          - db-backup
 
 jobs:
   cron:
     if: ${{ vars.CRON_ACTIONS_ENABLED == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ matrix.job == 'db-backup' && 30 || 10 }}
     strategy:
       fail-fast: false
       matrix:
-        job: [crm-automation, gmail-watch, process-email-campaigns, web-push]
+        job: [crm-automation, gmail-watch, process-email-campaigns, web-push, db-backup]
     steps:
       - name: Bỏ qua job không được chọn khi chạy tay / web-push khi chưa bật
         id: gate
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.job }}" != "${{ matrix.job }}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ matrix.job }}" = "db-backup" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           elif [ "${{ matrix.job }}" = "web-push" ] && [ "${{ vars.WEB_PUSH_ENABLED }}" != "true" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -95,6 +104,8 @@ jobs:
           WEB_PUSH_VAPID_PRIVATE_KEY: ${{ secrets.WEB_PUSH_VAPID_PRIVATE_KEY }}
           WEB_PUSH_VAPID_SUBJECT: ${{ secrets.WEB_PUSH_VAPID_SUBJECT }}
           WEB_PUSH_ORIGINS: ${{ secrets.WEB_PUSH_ORIGINS }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           TS_NODE_PROJECT: tsconfig.cron.json
         run: |
           npx ts-node --transpile-only -r tsconfig-paths/register \

@@ -33,7 +33,9 @@ async function signedPost(pathname, payload) {
 
 export const bridgeApi = {
   heartbeat: () => signedPost('/api/care-bridge/heartbeat', { version: `${config.version} · ${config.name}` }),
-  claim: (limit) => signedPost('/api/care-bridge/commands/claim', { limit }),
+  // Claim kiêm heartbeat (gói M 13/12/2026): gửi kèm phiên bản để
+  // website ghi mốc online + phiên bản ngay ở lượt lấy lệnh.
+  claim: (limit) => signedPost('/api/care-bridge/commands/claim', { limit, version: `${config.version} · ${config.name}` }),
   report: (payload) => signedPost('/api/care-bridge/commands/report', payload),
   inbound: (payload) => signedPost('/api/care-bridge/inbound', payload),
   groupInbound: (payload) => signedPost('/api/care-bridge/group-inbound', payload),
