@@ -219,4 +219,27 @@ ok(read('care-bridge/src/api-client.js').includes("claim: (limit) => signedPost(
 ok(read('lib/care/bridge-store.ts').includes('shouldRecordClaimHeartbeat(state.lastHeartbeatAt, now)'), 'claim phía website cập nhật mốc online có tiết chế')
 ok(read('app/api/care-bridge/commands/claim/route.ts').includes('version: z.string().max(50).nullable().optional()'), 'route claim nhận version tùy chọn (bridge cũ vẫn qua)')
 
+/* 11) Khóa Zalo trực tiếp trên website 14/12/2026 — chăm sóc Zalo chạy
+   hệ thống riêng, web mặc định khóa để tránh usage CPU Vercel. */
+const zaloDirectShared = read('lib/care/zalo-direct-shared.ts')
+ok(zaloDirectShared.includes("NEXT_PUBLIC_CARE_ZALO_DIRECT_ENABLED === 'true'"), 'cờ khóa Zalo trực tiếp mặc định tắt, chỉ mở khi env = true')
+ok(read('lib/care/zalo-direct.ts').includes('status: 410') && read('lib/care/zalo-direct.ts').includes('CARE_ZALO_DIRECT_LOCKED'), 'API bị khóa trả 410 kèm mã CARE_ZALO_DIRECT_LOCKED')
+for (const route of [
+  'app/api/care-bridge/commands/claim/route.ts',
+  'app/api/care-bridge/commands/report/route.ts',
+  'app/api/care-bridge/directory/route.ts',
+  'app/api/care-bridge/group-inbound/route.ts',
+  'app/api/care-bridge/heartbeat/route.ts',
+  'app/api/care-bridge/inbound/route.ts',
+  'app/api/care-bridge/watch-status/route.ts',
+  'app/api/crm/care-zalo/route.ts',
+  'app/api/crm/care-zalo/[id]/route.ts',
+  'app/api/crm/care-zalo/enqueue/route.ts',
+]) {
+  const source = read(route)
+  ok(source.includes('if (!CARE_ZALO_DIRECT_ENABLED) return careZaloDirectLockedResponse()'), `route ${route} chặn ngay đầu handler khi khóa`)
+}
+ok(read('components/crm/CrmWorkspace.tsx').includes("item.key !== 'zalo' || CARE_ZALO_DIRECT_ENABLED"), 'CRM ẩn tab Kênh Zalo khi khóa')
+ok(read('components/crm/CrmCareToday.tsx').includes('CARE_ZALO_DIRECT_ENABLED && row.status'), 'CRM ẩn nút Gửi qua Zalo khi khóa')
+
 console.log(`test-care-bridge: ${checks}/${checks} kiểm chứng PASS`)

@@ -3,6 +3,7 @@ import { getCrmActor } from '@/lib/crm/auth'
 import { crmBody, crmFailure, crmResponse } from '@/lib/crm/http'
 import { CrmError } from '@/lib/crm/service'
 import { getBridgePanel, setBridgeKillSwitch } from '@/lib/care/bridge-store'
+import { CARE_ZALO_DIRECT_ENABLED, careZaloDirectLockedResponse } from '@/lib/care/zalo-direct'
 export const dynamic = 'force-dynamic'
 
 /**
@@ -11,6 +12,7 @@ export const dynamic = 'force-dynamic'
  * hạn trong phạm vi khóa của người xem.
  */
 export async function GET() {
+  if (!CARE_ZALO_DIRECT_ENABLED) return careZaloDirectLockedResponse()
   try {
     const actor = await getCrmActor()
     const panel = await getBridgePanel(actor)
@@ -28,6 +30,7 @@ const patchSchema = z.object({
  * tắt: lệnh bị giữ quay lại hàng chờ.
  */
 export async function PATCH(request: Request) {
+  if (!CARE_ZALO_DIRECT_ENABLED) return careZaloDirectLockedResponse()
   try {
     const raw = await crmBody(request, 2000)
     const actor = await getCrmActor()

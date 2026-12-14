@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import prisma from '@/lib/prisma'
+import { CARE_ZALO_DIRECT_ENABLED, careZaloDirectLockedResponse } from '@/lib/care/zalo-direct'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,6 +14,7 @@ export const dynamic = 'force-dynamic'
  * lên là đánh thức trợ lý vào đọc nội dung bằng kênh có kiểm soát.
  */
 export async function GET() {
+  if (!CARE_ZALO_DIRECT_ENABLED) return careZaloDirectLockedResponse()
   try {
     const [dm, group, lessonCount, latestLesson] = await Promise.all([
       prisma.zaloCareInbound.findFirst({ orderBy: { id: 'desc' }, select: { id: true } }),
