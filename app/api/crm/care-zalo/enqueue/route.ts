@@ -7,6 +7,7 @@ import { CARE_BRIDGE_DAILY_LIMIT } from '@/lib/care/bridge'
 import { countZaloToday, countZaloTodayForStudent, enqueueZaloCommand } from '@/lib/care/bridge-store'
 import { bumpTemplateUsedCount, getTemplateForSend } from '@/lib/care/templates-store'
 import { renderCareLibraryTemplate } from '@/lib/care/templates-lib'
+import { CARE_ZALO_DIRECT_ENABLED, careZaloDirectLockedResponse } from '@/lib/care/zalo-direct'
 export const dynamic = 'force-dynamic'
 
 const bodySchema = z.object({
@@ -25,6 +26,7 @@ const bodySchema = z.object({
  * lệnh Zalo hôm nay đều chặn.
  */
 export async function POST(request: Request) {
+  if (!CARE_ZALO_DIRECT_ENABLED) return careZaloDirectLockedResponse()
   try {
     const raw = await crmBody(request, 4000)
     const actor = await getCrmActor()

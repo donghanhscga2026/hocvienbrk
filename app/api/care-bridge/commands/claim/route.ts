@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { authorizeBridgeRequest, bridgeJson, parseBridgeBody } from '@/lib/care/bridge-http'
 import { claimCommands } from '@/lib/care/bridge-store'
+import { CARE_ZALO_DIRECT_ENABLED, careZaloDirectLockedResponse } from '@/lib/care/zalo-direct'
 export const dynamic = 'force-dynamic'
 
 const bodySchema = z.object({
@@ -18,6 +19,7 @@ const bodySchema = z.object({
  * mốc trực tuyến (có tiết chế ở bridge-store).
  */
 export async function POST(request: Request) {
+  if (!CARE_ZALO_DIRECT_ENABLED) return careZaloDirectLockedResponse()
   const auth = await authorizeBridgeRequest(request)
   if (!auth.ok) return auth.response
   const raw = parseBridgeBody(auth.rawBody)

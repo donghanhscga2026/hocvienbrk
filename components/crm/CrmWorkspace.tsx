@@ -16,6 +16,7 @@ import CrmToday from './CrmToday'
 import CrmCareToday from './CrmCareToday'
 import CrmCareTemplates from './CrmCareTemplates'
 import CrmCareZalo from './CrmCareZalo'
+import { CARE_ZALO_DIRECT_ENABLED } from '@/lib/care/zalo-direct-shared'
 import CrmPartners from './CrmPartners'
 import {
   ACTIVITY_LABELS, CRM_STAGES, CrmContactView, CrmDetail, CrmOpportunityView, CrmOwner, CrmStageValue,
@@ -140,7 +141,7 @@ export default function CrmWorkspace() {
   const [total, setTotal] = useState(0)
   const [owners, setOwners] = useState<CrmOwner[]>([])
   const [actor, setActor] = useState<{ id: number; isAdmin: boolean } | null>(null)
-  const tab = requestedTab === 'partners' && !actor?.isAdmin ? 'overview' : requestedTab
+  const tab = (requestedTab === 'partners' && !actor?.isAdmin) || (requestedTab === 'zalo' && !CARE_ZALO_DIRECT_ENABLED) ? 'overview' : requestedTab
   const [tasks, setTasks] = useState<TasksResult>({ tasks: [], total: 0, stats: { today: 0, overdue: 0, unscheduled: 0 } })
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
@@ -266,7 +267,7 @@ export default function CrmWorkspace() {
             { key: 'board', label: 'Tư vấn & công việc', icon: GitBranch },
             { key: 'reports', label: 'Báo cáo', icon: BarChart3 },
             { key: 'tools', label: 'Cài đặt CRM', icon: Settings },
-          ] as const).filter(item => item.key !== 'partners' || actor?.isAdmin).map(item => {
+          ] as const).filter(item => (item.key !== 'partners' || actor?.isAdmin) && (item.key !== 'zalo' || CARE_ZALO_DIRECT_ENABLED)).map(item => {
             const active = item.key === 'contacts' ? customerSection : item.key === 'board' ? tab === 'board' || tab === 'tasks' : item.key === 'tools' ? tab === 'tools' || tab === 'students' : tab === item.key
             const Icon = item.icon
             const count = item.key === 'requests' ? newRequests : item.key === 'board' ? tasks.stats.overdue || tasks.stats.today : null
