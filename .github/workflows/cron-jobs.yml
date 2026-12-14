@@ -6,16 +6,19 @@ name: Cron Jobs
 # tốn CPU Vercel. Đường HTTP cũ đã tắt ngày 11/12/2026 sau khi đường
 # Actions chạy thử xanh; khôi phục bằng cách revert PR tắt cron HTTP
 # và đặt lại biến CRON_ACTIONS_ENABLED=false.
+#
+# Gói M 14/12/2026: các job ngày (academy, daily-light, affiliate,
+# brk-grace) đã chuyển sang lịch GitHub Actions riêng
+# (cron-actions-academy/daily-light/affiliate/brk-grace.yml) sau khi
+# dispatch thử từng job success; lịch HTTP tương ứng trong file này
+# và affiliate-daily.yml + Vercel Cron vercel.json đã gỡ.
+# Khôi phục HTTP: revert PR gỡ lịch HTTP gói M.
+# Còn lại duy nhất nhóm giờ (mbtca-orchestrator + booking-reminders)
+# chạy HTTP mỗi giờ, chờ cron dispatch mỗi giờ phía parent rồi mới gỡ.
 
 on:
   schedule:
     - cron: '5 * * * *'
-    - cron: '0 0 * * *'
-    - cron: '0 5 * * *'
-    - cron: '5 17 * * *'
-    - cron: '20 1 * * *'
-    - cron: '30 1 * * 1'
-    - cron: '15 0 * * *'
   workflow_dispatch:
 
 jobs:
@@ -37,93 +40,3 @@ jobs:
           curl --fail --silent --show-error --max-time 120 -X GET "${{ vars.SITE_URL }}/api/cron/booking-reminders" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
-  reset-sender-quota:
-    if: github.event.schedule == '0 0 * * *' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Call reset-sender-quota
-        run: |
-          curl -s -o /dev/null -w "%{http_code}" -X GET "${{ vars.SITE_URL }}/api/cron/reset-sender-quota" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-
-  brk-expiration:
-    if: github.event.schedule == '0 0 * * *' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Call brk-expiration
-        run: |
-          curl -s -o /dev/null -w "%{http_code}" -X GET "${{ vars.SITE_URL }}/api/cron/brk-expiration" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-
-  scan-bounces:
-    if: github.event.schedule == '0 5 * * *' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Call scan-bounces
-        run: |
-          curl -s -o /dev/null -w "%{http_code}" -X GET "${{ vars.SITE_URL }}/api/cron/scan-bounces" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-
-  brk-grace-processing:
-    if: github.event.schedule == '5 17 * * *' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Call brk-grace-processing
-        run: |
-          curl -s -o /dev/null -w "%{http_code}" -X GET "${{ vars.SITE_URL }}/api/cron/brk-grace-processing" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-
-  academy-daily-sync:
-    if: github.event.schedule == '20 1 * * *' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Sales ledger sync
-        run: |
-          curl --fail --silent --show-error --max-time 120 -X GET "${{ vars.SITE_URL }}/api/cron/sales-ledger" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-      - name: Social (YouTube) sync
-        run: |
-          curl --fail --silent --show-error --max-time 300 -X GET "${{ vars.SITE_URL }}/api/cron/social-sync" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-      - name: Race points sync
-        run: |
-          curl --fail --silent --show-error --max-time 120 -X GET "${{ vars.SITE_URL }}/api/cron/race-sync" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-      - name: Badge awards
-        run: |
-          curl --fail --silent --show-error --max-time 300 -X GET "${{ vars.SITE_URL }}/api/cron/badge-awards" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-      - name: Baseline reminders
-        run: |
-          curl --fail --silent --show-error --max-time 120 -X GET "${{ vars.SITE_URL }}/api/cron/baseline-reminders" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-      # Hai bước affiliate mang if: always() để một bước phía trên lỗi
-      # (ví dụ baseline-reminders) không chặn cả dây chuyền tiền + vinh danh.
-      - name: Affiliate commissions release (PENDING -> AVAILABLE)
-        if: always()
-        run: |
-          curl --fail --silent --show-error --max-time 300 -X POST "${{ vars.SITE_URL }}/api/cron/process-commissions" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-      - name: Affiliate leaderboard snapshot (monthly)
-        if: always()
-        run: |
-          curl --fail --silent --show-error --max-time 120 -X POST "${{ vars.SITE_URL }}/api/cron/affiliate-leaderboard" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-
-  care-reminders:
-    if: github.event.schedule == '15 0 * * *' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Care Engine morning scan (07:15 Vietnam time)
-        run: |
-          curl --fail --silent --show-error --max-time 300 -X GET "${{ vars.SITE_URL }}/api/cron/care-reminders?execute=1" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
-
-  affiliate-weekly-check:
-    if: github.event.schedule == '30 1 * * 1' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Weekly missing-commission scan
-        run: |
-          curl --fail --silent --show-error --max-time 300 -X POST "${{ vars.SITE_URL }}/api/cron/affiliate-missing-commissions" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"

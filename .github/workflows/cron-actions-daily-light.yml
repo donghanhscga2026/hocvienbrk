@@ -3,16 +3,23 @@ name: Cron Actions ngày nhẹ (nhóm b)
 # Nhóm b: 5 job ngày nhẹ chạy thẳng trên GitHub Actions qua
 # scripts/cron-actions/run.ts, thay đường HTTP qua Vercel.
 #
-# Chỉ workflow_dispatch ở giai đoạn này: lịch tự động theo nhịp ngày/tuần
-# do Leo/parent quyết ở vòng sau, sau khi dispatch thử từng job cho CronRun
-# SUCCESS. Lịch HTTP hiện tại trong cron-jobs.yml chưa gỡ.
-# Không đưa các job này vào matrix */15 của cron-actions.yml.
+# Lịch Actions đúng giờ HTTP cũ (reset/brk-expiration 00:00 UTC,
+# care-reminders 00:15 UTC chạy thật, missing-commissions thứ Hai
+# 01:30 UTC, scan-bounces 05:00 UTC); lịch HTTP trong cron-jobs.yml
+# đã gỡ 14/12/2026 sau dispatch thử success (care-reminders dry-run:
+# run 49180133999, wouldSend=103, sent=0). Khôi phục HTTP: revert PR
+# gỡ lịch HTTP gói M. Không đưa vào matrix */15 của cron-actions.yml.
 #
 # care-reminders: dispatch thử phải để dry_run=true (mặc định) trước, vì
 # lượt thật gửi nhắc cho học viên. dry_run chỉ áp dụng cho care-reminders;
 # runner từ chối --dry-run với job khác để tránh hiểu nhầm chạy thử.
 
 on:
+  schedule:
+    - cron: '0 0 * * *'
+    - cron: '15 0 * * *'
+    - cron: '30 1 * * 1'
+    - cron: '0 5 * * *'
   workflow_dispatch:
     inputs:
       job:
@@ -36,18 +43,42 @@ jobs:
     if: ${{ vars.CRON_ACTIONS_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { job: reset-sender-quota, cron: '0 0 * * *' }
+          - { job: brk-expiration, cron: '0 0 * * *' }
+          - { job: care-reminders, cron: '15 0 * * *' }
+          - { job: affiliate-missing-commissions, cron: '30 1 * * 1' }
+          - { job: scan-bounces, cron: '0 5 * * *' }
     steps:
+      - name: Bỏ qua job không thuộc lượt này
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.job }}" != "${{ matrix.job }}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" != "${{ matrix.cron }}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip == 'false'
 
       - uses: actions/setup-node@v7
+        if: steps.gate.outputs.skip == 'false'
         with:
           node-version: 22
           cache: npm
 
       - name: Cài phụ thuộc
+        if: steps.gate.outputs.skip == 'false'
         run: npm ci
 
-      - name: Chạy ${{ inputs.job }}
+      - name: Chạy ${{ matrix.job }}
+        if: steps.gate.outputs.skip == 'false'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
@@ -83,8 +114,8 @@ jobs:
           TS_NODE_PROJECT: tsconfig.cron.json
         run: |
           ARGS=""
-          if [ "${{ inputs.job }}" = "care-reminders" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ "${{ matrix.job }}" = "care-reminders" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
             ARGS="--dry-run"
           fi
           npx ts-node --transpile-only -r tsconfig-paths/register \
-            scripts/cron-actions/run.ts "${{ inputs.job }}" $ARGS
+            scripts/cron-actions/run.ts "${{ matrix.job }}" $ARGS

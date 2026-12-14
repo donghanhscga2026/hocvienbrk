@@ -6,12 +6,16 @@ name: Cron Actions affiliate (nhóm c)
 # affiliate-leaderboard có khóa lượt trong lib — hai đường HTTP + Actions
 # chạy song song trong giai đoạn chuyển đổi không cộng ví/ghi snapshot trùng.
 #
-# Chỉ workflow_dispatch ở giai đoạn này: lịch tự động do Leo/parent quyết
-# ở vòng sau, sau khi dispatch thử từng job cho CronRun SUCCESS. Lịch HTTP
-# hiện tại (cron-jobs.yml academy-daily-sync + affiliate-daily.yml) chưa gỡ.
-# Không đưa các job này vào matrix */15 của cron-actions.yml.
+# Lịch Actions 01:20 + 06:35 UTC hằng ngày (thay affiliate-daily.yml
+# HTTP + 2 bước affiliate trong academy-daily-sync, đã gỡ 14/12/2026
+# sau dispatch thử success: run 49180154766 processed=0,
+# 49180163397 leaderboard kỳ 2026-12). Khôi phục HTTP: revert PR gỡ
+# lịch HTTP gói M. Không đưa vào matrix */15 của cron-actions.yml.
 
 on:
+  schedule:
+    - cron: '20 1 * * *'
+    - cron: '35 6 * * *'
   workflow_dispatch:
     inputs:
       job:
@@ -27,18 +31,35 @@ jobs:
     if: ${{ vars.CRON_ACTIONS_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [process-commissions, affiliate-leaderboard]
     steps:
+      - name: Bỏ qua job không thuộc lượt này
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.job }}" != "${{ matrix.job }}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip == 'false'
 
       - uses: actions/setup-node@v7
+        if: steps.gate.outputs.skip == 'false'
         with:
           node-version: 22
           cache: npm
 
       - name: Cài phụ thuộc
+        if: steps.gate.outputs.skip == 'false'
         run: npm ci
 
-      - name: Chạy ${{ inputs.job }}
+      - name: Chạy ${{ matrix.job }}
+        if: steps.gate.outputs.skip == 'false'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
@@ -51,4 +72,4 @@ jobs:
           TS_NODE_PROJECT: tsconfig.cron.json
         run: |
           npx ts-node --transpile-only -r tsconfig-paths/register \
-            scripts/cron-actions/run.ts "${{ inputs.job }}"
+            scripts/cron-actions/run.ts "${{ matrix.job }}"
