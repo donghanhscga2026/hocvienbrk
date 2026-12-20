@@ -79,7 +79,10 @@
     "next-auth": {
       "next": "$next"
     },
-    "postcss-selector-parser": "^7.1.7"
+    "postcss-selector-parser": "^7.1.7",
+    "sharp": {
+      "semver": "^7.8.6"
+    }
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.17",

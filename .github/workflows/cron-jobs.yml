@@ -13,12 +13,14 @@ name: Cron Jobs
 # dispatch thử từng job success; lịch HTTP tương ứng trong file này
 # và affiliate-daily.yml + Vercel Cron vercel.json đã gỡ.
 # Khôi phục HTTP: revert PR gỡ lịch HTTP gói M.
-# Còn lại duy nhất nhóm giờ (mbtca-orchestrator + booking-reminders)
-# chạy HTTP mỗi giờ, chờ cron dispatch mỗi giờ phía parent rồi mới gỡ.
+# Nhóm giờ (mbtca-orchestrator + booking-reminders) đã chuyển sang
+# cron-actions-hourly.yml chạy thẳng trên GitHub Actions + dispatch mỗi
+# giờ phía parent (chạy từ 14/12/2026, khóa DB mbtca_orchestrator_lock
+# + booking_reminders_lock chống trùng hai đường). Lịch HTTP mỗi giờ
+# gỡ ngày 21/12/2026 để cắt 48 lượt gọi Vercel/ngày.
+# Khôi phục HTTP: thêm lại block schedule cron '5 * * * *' dưới on:.
 
 on:
-  schedule:
-    - cron: '5 * * * *'
   workflow_dispatch:
 
 jobs:

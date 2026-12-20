@@ -64,11 +64,12 @@ export function isBlockedProbePath(pathname: string) {
 const PLATFORM_ROUTE_SEGMENTS = new Set([
     'account-settings', 'actions', 'admin', 'api', 'bai-viet',
     'complete-profile', 'config', 'contexts', 'courses', 'cuoc-dua',
-    'dich-vu', 'diem-a-b', 'diem-danh', 'doi-tac', 'du-an', 'giang-vien',
-    'gioi-thieu', 'hanh-trinh', 'ho-so-hoc-tap', 'huy-hieu', 'i18n',
-    'ket-noi-tai-khoan', 'kham-pha', 'khoa-hoc', 'land', 'lich-su-kien',
-    'login', 'my-requests', 'my-space', 'page', 'register', 'san-pham',
-    'site-domain', 'support', 'tools', 'vinh-danh', 'vinh-danh-hoc-tap'
+    'dat-lich', 'dich-vu', 'diem-a-b', 'diem-danh', 'doi-tac', 'du-an',
+    'forgot-password', 'giang-vien', 'gioi-thieu', 'hanh-trinh',
+    'ho-so-hoc-tap', 'huy-hieu', 'i18n', 'ket-noi-tai-khoan', 'kham-pha',
+    'khoa-hoc', 'land', 'lich-su-kien', 'login', 'my-requests', 'my-space',
+    'page', 'register', 'reset-password', 'san-pham', 'site-domain',
+    'support', 'tools', 'tra-cuu-hen', 'vinh-danh', 'vinh-danh-hoc-tap'
 ])
 
 /** Đường một đoạn sẽ rơi vào trang [slug]; trả null nếu không thuộc nhóm này. */
@@ -265,7 +266,17 @@ export const config = {
     matcher: [
         // Host nền tảng: chỉ các đường proxy thật sự xử lý.
         { source: '/', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
-        { source: '/:slug([^/.]+)', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        // [Tối ưu Vercel 21/12/2026] Đường một đoạn là trang thật đã biết
+        // (PLATFORM_ROUTE_SEGMENTS + RESERVED_PATHS) không qua proxy nữa:
+        // đo thật middleware ~185ms CPU/lượt mà trên các trang này proxy
+        // chỉ gắn header x-wi300-pathname rồi next() (layout tự getSession
+        // khi thiếu header — an toàn, chỉ mất hoãn session phía Wi300 trên
+        // *.vercel.app; wi300.vn đi matcher rộng nên không đổi). Chỉ slug
+        // lạ (chặn soft-404 + cookie ref) mới qua; link ?ref= trên trang
+        // thật vẫn qua nhờ entry query ref phía dưới. Thêm thư mục route
+        // cấp 1 mới phải bổ sung cả PLATFORM_ROUTE_SEGMENTS lẫn danh sách
+        // loại trừ này.
+        { source: '/:slug((?!(?:_next|account|account-settings|actions|admin|affiliate|api|assets|auth|bai-viet|checkout|complete-profile|config|contexts|courses|cuoc-dua|dashboard|dat-lich|dich-vu|diem-a-b|diem-danh|doi-tac|du-an|forgot-password|giang-vien|gioi-thieu|hanh-trinh|ho-so-hoc-tap|huy-hieu|i18n|ket-noi-tai-khoan|kham-pha|khoa-hoc|ktc|land|landing|lich-su-kien|login|my-requests|my-space|page|payment|profile|register|reset-password|san-pham|settings|site-domain|static|support|tca|tools|tra-cuu-hen|user|vinh-danh|vinh-danh-hoc-tap)$)[^/.]+)', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
         { source: '/admin/:path*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
         { source: '/dashboard/:path*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
         { source: '/api/admin/:path*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
