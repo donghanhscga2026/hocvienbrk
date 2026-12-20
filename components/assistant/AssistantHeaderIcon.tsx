@@ -10,12 +10,14 @@ import { useFloatingAssistantOptional } from './AssistantProvider'
 export default function AssistantHeaderIcon({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
   const assistant = useFloatingAssistantOptional()
   if (!assistant) return null
-  const { setIsOpen, displayMode, guideData, toolGuideData } = assistant
+  const { setIsOpen, prefetchGuide, displayMode, guideData, toolGuideData } = assistant
   const hasGuide = !!(guideData || toolGuideData)
 
   return (
     <button
       onClick={() => setIsOpen(true)}
+      onMouseEnter={prefetchGuide}
+      onFocus={prefetchGuide}
       className={`shrink-0 flex items-center justify-center rounded-lg ${tone === 'light' ? 'hover:bg-brk-background' : 'hover:bg-white/10'} transition-colors overflow-hidden ${hasGuide ? 'header-icon-attention' : ''}`}
       style={{ width: '36px', height: '36px' }}
       title={hasGuide ? 'Trang này có hướng dẫn — bấm để xem' : 'Trợ lý hướng dẫn'}

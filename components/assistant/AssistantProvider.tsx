@@ -1,6 +1,6 @@
 'use client'
 
-import React, { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react'
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import AssistantPopup from './AssistantPopup'
@@ -47,6 +47,7 @@ export interface AssistantGuideData {
 interface AssistantContextType {
   isOpen: boolean
   setIsOpen: (open: boolean) => void
+  prefetchGuide: () => void
   displayMode: DisplayMode
   guideData: AssistantGuideData | null
   toolGuideData: AssistantGuideData | null
@@ -104,10 +105,31 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  // [Tối ưu Vercel 21/12/2026] Tải lười: trước đây mỗi lần chuyển trang
+  // đều gọi /api/assistant-guide (2–4 truy vấn DB) dù khách không mở trợ
+  // lý. Nay chỉ tải khi mở popup, hoặc prefetch khi rê chuột/focus vào
+  // nút trợ lý. Đánh đổi: icon header không còn hiệu ứng "trang có hướng
+  // dẫn"/avatar video trước khi tải lần đầu. Route lọc theo role nên
+  // không cache CDN.
+  const loadedKeyRef = useRef<string | null>(null)
+  const ensureGuide = useCallback(() => {
+    const key = pathname + '|' + role
+    if (loadedKeyRef.current === key) return
+    loadedKeyRef.current = key
+    void fetchGuide(pathname, role)
+  }, [pathname, role, fetchGuide])
+
+  const setIsOpenWithLoad = useCallback((open: boolean) => {
+    if (open) ensureGuide()
+    setIsOpen(open)
+  }, [ensureGuide])
+
   useEffect(() => {
     setIsOpen(false)
-    void Promise.resolve().then(() => fetchGuide(pathname, role))
-  }, [pathname, role, fetchGuide])
+    loadedKeyRef.current = null
+    setGuideData(null)
+    setToolGuideData(null)
+  }, [pathname, role])
 
   useEffect(() => {
     fetch('/api/assistant-guide/config').then(r => r.json()).then(json => {
@@ -117,7 +139,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
 
   return (
     <AssistantContext.Provider value={{
-      isOpen, setIsOpen, displayMode, guideData, toolGuideData,
+      isOpen, setIsOpen: setIsOpenWithLoad, prefetchGuide: ensureGuide, displayMode, guideData, toolGuideData,
       activeTab, setActiveTab,
     }}>
       {children}

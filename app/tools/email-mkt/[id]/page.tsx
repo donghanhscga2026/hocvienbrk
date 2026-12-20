@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, use } from 'react'
+import { useState, useEffect, useRef, use } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
@@ -116,14 +116,20 @@ export default function CampaignDetailPage({ params }: { params: Promise<{ id: s
     } catch {}
   }
 
-  const fetchProgress = async () => {
+  const progressKeyRef = useRef<string | null>(null)
+  const fetchProgress = async (): Promise<boolean> => {
     try {
       const res = await fetch(`/api/admin/campaigns/${id}/progress`)
       if (res.ok) {
         const data = await res.json()
         setCampaign(prev => prev ? { ...prev, ...data } : prev)
+        const key = [data.status, data.sentCount, data.failedCount].join('|')
+        const changed = progressKeyRef.current !== key
+        progressKeyRef.current = key
+        return changed
       }
     } catch {}
+    return false
   }
 
   useEffect(() => {
@@ -135,13 +141,13 @@ export default function CampaignDetailPage({ params }: { params: Promise<{ id: s
     if (!campaign) return
     const shouldPoll = campaign.status === 'RUNNING' || sending
     if (!shouldPoll) return
-    // [Tối ưu Vercel gói S] Nhịp 15 giây (giãn từ 5 giây) cho cả hai request
-    // tiến độ + nhật ký, bỏ qua khi tab ẩn.
-    const interval = setInterval(() => {
+    // [Tối ưu Vercel 21/12/2026] Nhịp 60 giây (giãn từ 15 giây): hàng đợi
+    // gửi chạy nhịp 15 phút nên poll dày là thừa. Nhật ký chỉ tải lại khi
+    // tiến độ thật sự đổi. Bỏ qua khi tab ẩn.
+    const interval = setInterval(async () => {
       if (document.hidden) return
-      fetchProgress()
-      fetchLogs()
-    }, 15000)
+      if (await fetchProgress()) fetchLogs()
+    }, 60000)
     return () => clearInterval(interval)
   }, [campaign?.status, sending])
 
@@ -157,7 +163,7 @@ export default function CampaignDetailPage({ params }: { params: Promise<{ id: s
   // hàng đợi process-email-campaigns trên GitHub Actions (nhịp 15 phút)
   // tự gửi, không còn vòng lặp send-batch giữ request Vercel + tab
   // trình duyệt chạy suốt quá trình gửi (kể cả chờ cooldown). Tiến độ
-  // vẫn tự cập nhật qua vòng poll 15 giây khi trạng thái RUNNING.
+  // vẫn tự cập nhật qua vòng poll 60 giây khi trạng thái RUNNING.
   const handleStartSending = async () => {
     const isResume = (campaign?.sentCount || 0) > 0
     if (!confirm(isResume ? 'Tiếp tục gửi những email còn lại?' : 'Bắt đầu gửi chiến dịch này?')) return
