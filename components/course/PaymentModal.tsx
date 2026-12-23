@@ -1,11 +1,12 @@
 
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import Image from 'next/image'
 import UploadProofModal from '@/components/payment/UploadProofModal'
 import { resolveBankBin } from '@/lib/bank-bin'
 import { generateTransferContent } from '@/lib/vietqr'
+import { getCoursePaymentBankAction } from '@/app/actions/course-actions'
 
 interface PaymentModalProps {
     course: any
@@ -36,7 +37,21 @@ export default function PaymentModal({ course, enrollment, userPhone = null, use
     const [showFullQR, setShowFullQR] = useState(false)
     const [uploading, setUploading] = useState(false)
     const [uploaded, setUploaded] = useState(!!enrollment?.payment?.proofImage)
-    
+    // [Tối ưu Vercel 23/12/2026] Payload danh mục không còn kèm tài khoản ngân
+    // hàng; lấy riêng của đúng khóa này khi mở modal (cần đăng nhập).
+    const [fetchedBank, setFetchedBank] = useState<any>(null)
+    const [bankLoading, setBankLoading] = useState(!course.teacherBankAccount)
+    useEffect(() => {
+        if (course.teacherBankAccount || !course.id) { setBankLoading(false); return }
+        let cancelled = false
+        setBankLoading(true)
+        getCoursePaymentBankAction(course.id)
+            .then(bank => { if (!cancelled) setFetchedBank(bank) })
+            .catch(() => { if (!cancelled) setFetchedBank(null) })
+            .finally(() => { if (!cancelled) setBankLoading(false) })
+        return () => { cancelled = true }
+    }, [course.id, course.teacherBankAccount, userId])
+
     const payment = enrollment?.payment
     const paymentStatus = payment?.status
     const isVerified = paymentStatus === 'VERIFIED'
@@ -47,9 +62,18 @@ export default function PaymentModal({ course, enrollment, userPhone = null, use
     const voucherSaved = course.phi_coc ? Math.max(0, course.phi_coc - effectiveAmount) : 0
     
     // Format nội dung thống nhất với lib/vietqr (TK nhận VietinBank có thêm tiền tố SEVQR)
-    const effectiveContent = payment?.transferContent || generateTransferContent({ phone: userPhone || '', userId, courseCode: course.id_khoa, bankName: payment?.bankName || course.teacherBankAccount?.bankName })
-    
-    const bankAcc = course.teacherBankAccount
+    const bankAcc = course.teacherBankAccount || fetchedBank
+    const effectiveContent = payment?.transferContent || generateTransferContent({ phone: userPhone || '', userId, courseCode: course.id_khoa, bankName: payment?.bankName || bankAcc?.bankName })
+
+    if (bankLoading && !bankAcc && !payment) {
+        return (
+            <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-sm">
+                <div className="relative w-full max-w-md rounded-2xl sm:rounded-3xl bg-white shadow-2xl p-6 text-center">
+                    <p className="text-sm text-gray-500">Đang tải thông tin thanh toán…</p>
+                </div>
+            </div>
+        )
+    }
 
     if (!bankAcc && !payment) {
         return (

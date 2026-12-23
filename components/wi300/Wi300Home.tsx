@@ -20,8 +20,9 @@ const courseSelect = {
   feeType: true, voucherConfig: true, allowMbvDeduction: true,
   requiresReferralActivation: true, referralActivationThreshold: true,
   courseCategory: { select: { name: true } },
-  // Chỉ dữ liệu nhận chuyển khoản; không gửi metadata/key webhook tới preview/client.
-  teacherBankAccount: { select: { id: true, accountHolder: true, accountNumber: true, bankName: true, qrCodeUrl: true } },
+  // [Tối ưu Vercel 23/12/2026] Không gửi tài khoản ngân hàng trong payload
+  // danh mục công khai; modal thanh toán lấy riêng khi mở
+  // (getCoursePaymentBankAction, cần đăng nhập).
   teacher: { select: { name: true, image: true } },
   _count: { select: { enrollments: { where: { status: 'ACTIVE' as const } }, lessons: true } },
 } satisfies Prisma.CourseSelect
@@ -41,7 +42,7 @@ export type Wi300Enrollment = {
 // Cùng phạm vi khóa học của SITE_PROFILE_KEY; cache không phụ thuộc nhận diện giao diện.
 const getCatalog = unstable_cache(async (where: Prisma.CourseWhereInput) => prisma.course.findMany({
   where, select: courseSelect, orderBy: [{ pin: 'asc' }, { updatedAt: 'desc' }],
-}), ['wi300-course-catalog-v5'], { tags: ['site-profile'], revalidate: 600 })
+}), ['wi300-course-catalog-v6'], { tags: ['site-profile'], revalidate: 600 })
 
 export default async function Wi300Home({ brand, session, view = 'home', catalogHeroRendered = false, loadHomeCourses = true }: { brand: DeploymentBrand; session: Session | null; view?: 'home' | 'catalog' | 'discover' | 'space' | 'teachers'; catalogHeroRendered?: boolean; loadHomeCourses?: boolean }) {
   const projectsReady = view === 'home' || view === 'discover' || view === 'catalog'

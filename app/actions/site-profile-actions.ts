@@ -13,6 +13,7 @@ import { requireAdminAction } from '@/lib/api-auth'
 import { unstable_cache, revalidateTag } from 'next/cache'
 import {presentationKey,presentationSchema} from '@/lib/website/presentation'
 import { getCourseWhereForProfile, getSiteRuntimeConfig, normalizeSiteHostname } from '@/lib/site-profile/runtime'
+import { courseCardSelect } from '@/lib/site-profile/course-card-select'
 
 // ─────────────────────────────────────────────────────────
 // GET ACTIONS
@@ -216,21 +217,21 @@ function stripVolatileProfileFields(profile: any) {
  * [OPTIMIZE] Cache 10 phút theo tag 'site-profile' — cùng tag với
  * getDefaultProfile/updateSiteProfile nên tự làm mới khi admin sửa profile.
  */
+// [Tối ưu Vercel 23/12/2026] Chỉ select trường thẻ khóa/modal đăng ký dùng:
+// trước đây lấy nguyên dòng ~95 khóa (mô tả dài, nội dung email, link Zalo...)
+// kèm teacherBankAccount đầy đủ rồi serialize xuống client — HTML trang chủ
+// 562KB và số tài khoản giảng viên nằm trong trang công khai. Thông tin ngân
+// hàng nay lấy riêng khi mở modal thanh toán (getCoursePaymentBankAction).
 const getCoursesForProfileCached = unstable_cache(
   async (where: Prisma.CourseWhereInput) => {
     const courses = await prisma.course.findMany({
       where,
-      include: {
-        courseCategory: true,
-        teacherBankAccount: true,
-        teacher: { select: { name: true } },
-        _count: { select: { enrollments: { where: { status: 'ACTIVE' } }, lessons: true } }
-      },
+      select: courseCardSelect,
       orderBy: [{ pin: 'asc' }, { id: 'asc' }]
     })
     return courses.map(course => ({ ...course, activeStudentCount: course._count?.enrollments ?? 0 }))
   },
-  ['courses-for-profile-visibility-v2'],
+  ['courses-for-profile-visibility-v3'],
   { tags: ['site-profile'], revalidate: 600 }
 )
 
@@ -544,12 +545,26 @@ export async function updateSiteProfileRuntime(
 
 /**
  * Tăng view count
+ * [Tối ưu Vercel 23/12/2026] Gộp trong tiến trình: chỉ ghi DB khi đủ 20 lượt
+ * hoặc đã qua 60 giây kể từ lần ghi trước của cùng profile. Số này chỉ hiển
+ * thị ở trang quản trị nên sai số vài lượt khi tiến trình tắt là chấp nhận
+ * được; đổi lại bỏ được một lượt ghi DB cho mỗi lượt xem trang chủ (kể cả bot).
  */
+const profileViewBuffer = new Map<string, { pending: number; lastFlushAt: number }>()
 export async function incrementProfileView(slug: string) {
+  const now = Date.now()
+  const entry = profileViewBuffer.get(slug) || { pending: 0, lastFlushAt: now }
+  entry.pending += 1
+  if (entry.pending < 20 && now - entry.lastFlushAt < 60_000) {
+    profileViewBuffer.set(slug, entry)
+    return null
+  }
+  const increment = entry.pending
+  profileViewBuffer.set(slug, { pending: 0, lastFlushAt: now })
   try {
     return await prisma.siteProfile.update({
       where: { slug },
-      data: { viewCount: { increment: 1 } }
+      data: { viewCount: { increment } }
     })
   } catch {
     return null
