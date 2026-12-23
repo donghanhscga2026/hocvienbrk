@@ -7,7 +7,7 @@ import { X, CheckCircle2, ExternalLink, Loader2 } from 'lucide-react'
 import { useSession } from 'next-auth/react'
 import AccountAssistantModal from '@/components/auth/AccountAssistantModal'
 import { useAccountAssistant } from '@/components/auth/AccountAssistantContext'
-import { enrollInCourseAction, checkEnrollmentStatusAction, getBrkMbvBalanceAction, getBrkVndWalletBalanceAction, getApplicableVouchersAction } from '@/app/actions/course-actions'
+import { enrollInCourseAction, checkEnrollmentStatusAction, getBrkMbvBalanceAction, getBrkVndWalletBalanceAction, getApplicableVouchersAction, getCoursePaymentBankAction } from '@/app/actions/course-actions'
 import { resolveBankBin } from '@/lib/bank-bin'
 import { generateTransferContent } from '@/lib/vietqr'
 import { getClientRef } from '@/lib/affiliate/get-client-ref'
@@ -97,6 +97,18 @@ export default function RegistrationFlowModal({
       setStep('voucher_confirm')
     }
   }, [liveSession, step])
+
+  // [Tối ưu Vercel 23/12/2026] Payload danh mục không còn kèm tài khoản ngân
+  // hàng; lấy riêng của đúng khóa này khi đã đăng nhập.
+  const [fetchedBank, setFetchedBank] = useState<any>(null)
+  useEffect(() => {
+    if (course.teacherBankAccount || !course?.id || !effectiveUserId) return
+    let cancelled = false
+    getCoursePaymentBankAction(course.id)
+      .then(bank => { if (!cancelled) setFetchedBank(bank) })
+      .catch(() => { if (!cancelled) setFetchedBank(null) })
+    return () => { cancelled = true }
+  }, [course.id, course.teacherBankAccount, effectiveUserId])
 
   // Quà tặng voucher: luôn tải khi vào bước xác nhận (không phụ thuộc cấu hình ví)
   useEffect(() => {
@@ -216,8 +228,8 @@ export default function RegistrationFlowModal({
   const finalPaidWithVoucher = useVoucher ? Math.min(voucherBalance, voucherAmountToUse, course.phi_coc || 0) : 0
   const finalPaidWithVnd = useVndWallet ? Math.min(vndBalance, Math.max(0, (course.phi_coc || 0) - finalPaidWithVoucher)) : 0
   const effectiveAmount = payment?.amount ?? Math.max(0, (course.phi_coc || 0) - finalPaidWithVoucher - finalPaidWithVnd)
-  const effectiveContent = payment?.transferContent || generateTransferContent({ phone: userPhone || '', userId: effectiveUserId, courseCode: course.id_khoa, bankName: payment?.bankName || course.teacherBankAccount?.bankName })
-  const bankAcc = course.teacherBankAccount
+  const bankAcc = course.teacherBankAccount || fetchedBank
+  const effectiveContent = payment?.transferContent || generateTransferContent({ phone: userPhone || '', userId: effectiveUserId, courseCode: course.id_khoa, bankName: payment?.bankName || bankAcc?.bankName })
   const bankId = bankAcc ? resolveBankBin(bankAcc.bankName) : ''
   const qrCodeUrl = payment?.qrCodeUrl
     || (bankAcc ? `https://img.vietqr.io/image/${bankId}-${bankAcc.accountNumber}-qr_only.png?amount=${effectiveAmount}&addInfo=${encodeURIComponent(effectiveContent)}&accountName=${encodeURIComponent(bankAcc.accountHolder || '')}` : '')

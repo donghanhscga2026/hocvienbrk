@@ -47,14 +47,18 @@ const slimMatchers = sources
   .filter((source) => source !== refSource) // entry ?ref= xét riêng ở dưới
   .map((source) => match(source.replaceAll('\\\\', '\\'), { decode: decodeURIComponent }))
 const slimMatches = (pathname) => slimMatchers.some((fn) => fn(pathname))
-for (const p of ['/', '/trang-tu-tao', '/khoa-hoc', '/login', '/admin', '/admin/users', '/dashboard/x',
+// Cập nhật 23/12/2026: route thật cấp 1 (/khoa-hoc, /login, /admin) đã bị
+// loại khỏi entry slug từ gói cắt 21/12 nên bỏ qua proxy; file dò quét đuôi
+// php/xml qua proxy để chặn 404 sớm (riêng /sitemap.xml được miễn trong proxy).
+for (const p of ['/', '/trang-tu-tao', '/admin', '/admin/users', '/dashboard/x',
   '/api/admin/x', '/api/sync-tca/x', '/api/system-tree/x', '/site-domain/x',
-  '/.env', '/.git/config', '/a/b/backup.sql', '/backup.sql']) {
+  '/.env', '/.git/config', '/a/b/backup.sql', '/backup.sql',
+  '/wp-login.php', '/xmlrpc.php', '/sitemap.xml']) {
   ok(slimMatches(p), 'Host nền tảng vẫn qua proxy: ' + p)
 }
 for (const p of ['/api/care-bridge/claim', '/api/care-bridge/watch-status', '/api/cron/web-push',
-  '/api/webhooks/sepay', '/api/auth/session', '/api/notifications', '/khoa-hoc/abc/learn',
-  '/bai-viet/123', '/tools/crm', '/robots.txt', '/sw.js', '/manifest.webmanifest', '/sitemap.xml']) {
+  '/api/webhooks/sepay', '/api/auth/session', '/api/notifications', '/khoa-hoc', '/login',
+  '/khoa-hoc/abc/learn', '/bai-viet/123', '/tools/crm', '/robots.txt', '/sw.js', '/manifest.webmanifest']) {
   ok(!slimMatches(p), 'Host nền tảng bỏ qua proxy: ' + p)
 }
 ok(configText.includes("{ type: 'query', key: 'ref' }"), 'Đường có ?ref= vẫn qua proxy để gắn cookie giới thiệu')

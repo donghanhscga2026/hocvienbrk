@@ -1269,6 +1269,33 @@ export async function checkEnrollmentStatusAction(courseId: number) {
 }
 
 /**
+ * [Tối ưu Vercel 23/12/2026] Tài khoản nhận chuyển khoản của đúng một khóa,
+ * lấy khi mở modal thanh toán. Trước đây teacherBankAccount của mọi khóa nằm
+ * trong payload trang chủ/danh mục công khai. Cần đăng nhập + khóa thuộc
+ * phạm vi website hiện tại (requireDomainCourse); khách chưa đăng nhập
+ * không nhận được thông tin này.
+ */
+export async function getCoursePaymentBankAction(courseId: number) {
+    try {
+        if (!Number.isSafeInteger(courseId) || courseId <= 0) return null
+        await requireDomainCourse(courseId)
+        const session = await auth()
+        if (!session?.user?.id) return null
+        const course = await prisma.course.findUnique({
+            where: { id: courseId },
+            select: {
+                teacherBankAccount: {
+                    select: { id: true, accountHolder: true, accountNumber: true, bankName: true, qrCodeUrl: true }
+                }
+            }
+        })
+        return course?.teacherBankAccount ?? null
+    } catch {
+        return null
+    }
+}
+
+/**
  * Lấy số dư ví Voucher của User hiện tại
  */
 export async function getBrkVoucherBalanceAction() {

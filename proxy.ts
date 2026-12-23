@@ -42,9 +42,11 @@ const ADMIN_ONLY_PREFIXES = ['/api/admin', '/api/sync-tca', '/api/system-tree']
 // vào trang "không tìm thấy" tùy chỉnh và trả HTTP 200 (soft-404), vừa gây
 // hiểu nhầm là file tồn tại, vừa làm sai kết quả của các công cụ quét.
 // Ngoại lệ duy nhất: /.well-known/ là đường chuẩn công khai hợp lệ.
-const PROBE_FILE_EXTENSIONS = /\.(?:env|sql|bak|old|swp|swo|log|ini|conf|config|dist|save|orig|tmp)$/i
+const PROBE_FILE_EXTENSIONS = /\.(?:env|sql|bak|old|swp|swo|log|ini|conf|config|dist|save|orig|tmp|php|aspx|asp|jsp|jspx|cgi|pl|xml)$/i
 export function isBlockedProbePath(pathname: string) {
     if (pathname.startsWith('/.well-known/')) return false
+    // Sitemap thật (app/sitemap.ts) là đường công khai hợp lệ duy nhất đuôi .xml.
+    if (pathname === '/sitemap.xml') return false
     const segments = pathname.split('/').filter(Boolean)
     if (segments.some((segment) => segment.startsWith('.') && segment.length > 1)) return true
     const last = segments[segments.length - 1] || ''
@@ -83,9 +85,12 @@ export function platformSlugCandidate(pathname: string): string | null {
 
 /**
  * Chốt chặn soft-404: chỉ chặn khi đã đọc chắc danh sách slug đã xuất bản
- * (slugs khác null) và slug không nằm trong đó. Mọi trường hợp chưa chắc
- * (chưa có thương hiệu triển khai, lỗi đọc cấu hình) đều cho qua để trang
- * [slug] tự quyết như hiện tại — chặn nhầm trang thật là lỗi nặng hơn.
+ * (slugs khác null) và slug không nằm trong đó. Lỗi đọc cấu hình thì cho qua
+ * để trang [slug] tự quyết — chặn nhầm trang thật là lỗi nặng hơn.
+ * [Tối ưu Vercel 23/12/2026] Không có thương hiệu triển khai (mặt classic
+ * giautoandien / academy) thì trang [slug] không bao giờ có nội dung (nó chỉ
+ * phục vụ trang tự tạo của thương hiệu wi300) nên danh sách rỗng là chắc
+ * chắn: chặn mọi slug lạ ngay tại proxy thay vì render nguyên layout ~31KB.
  */
 export function shouldBlockUnknownSlug(pathname: string, slugs: ReadonlySet<string> | null): boolean {
     if (!slugs) return false
@@ -98,7 +103,7 @@ let slugLookupCache: { at: number; slugs: Set<string> } | null = null
 
 /** Danh sách slug trang tự tạo đã xuất bản của thương hiệu triển khai (cache 60 giây trong tiến trình). */
 async function publishedCustomPageSlugs(): Promise<Set<string> | null> {
-    if (!getDeploymentBrand()) return null
+    if (!getDeploymentBrand()) return new Set()
     const now = Date.now()
     if (slugLookupCache && now - slugLookupCache.at < SLUG_LOOKUP_TTL_MS) return slugLookupCache.slugs
     try {
@@ -285,7 +290,7 @@ export const config = {
         { source: '/site-domain/:path*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
         { source: '/:dot(\\.[^/]+)', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
         { source: '/:dot(\\.[^/]+)/:rest*', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
-        { source: '/:path*/:file([^/]+\\.(?:env|sql|bak|old|swp|swo|log|ini|conf|config|dist|save|orig|tmp))', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        { source: '/:path*/:file([^/]+\\.(?:env|sql|bak|old|swp|swo|log|ini|conf|config|dist|save|orig|tmp|php|aspx|asp|jsp|jspx|cgi|pl|xml))', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
         // Cookie giới thiệu: mọi đường có ?ref= vẫn qua proxy như trước, trừ
         // /api/* ([tối ưu Vercel gói S] API không cần cookie giới thiệu, tránh
         // tốn lượt middleware cho request máy/API có gắn ref; API quản trị

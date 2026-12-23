@@ -147,8 +147,10 @@ async function run() {
   }).default
   await home({ brand: { name: 'WI300' }, session: null })
   assert.deepEqual(selection.where, { AND: [{ id: { in: [17] } }, { id: { in: [17] } }] })
-  for (const field of ['mo_ta_dai', 'file_email', 'noidung_email', 'memberLabels']) assert.equal(selection.select[field], undefined)
-  for (const field of ['id', 'id_khoa', 'phi_coc', 'teacherBankAccount', 'voucherConfig', 'allowMbvDeduction', 'createdAt']) assert.ok(selection.select[field])
+  // teacherBankAccount cũng không còn trong payload danh mục (23/12/2026):
+  // modal thanh toán lấy riêng khi mở qua getCoursePaymentBankAction.
+  for (const field of ['mo_ta_dai', 'file_email', 'noidung_email', 'memberLabels', 'teacherBankAccount']) assert.equal(selection.select[field], undefined)
+  for (const field of ['id', 'id_khoa', 'phi_coc', 'voucherConfig', 'allowMbvDeduction', 'createdAt']) assert.ok(selection.select[field])
 
   const space = await home({ brand: { name: 'WI300' }, session: { user: { id: '0', role: 'STUDENT' } }, view: 'space' })
   assert.equal(space.props.accountError, false)

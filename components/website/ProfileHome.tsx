@@ -13,6 +13,7 @@ import {getCourseWhereForProfile,getSiteRuntimeConfig} from '@/lib/site-profile/
 import type {DomainModules} from '@/lib/website/domain-shared'
 import {getHomepageSectionsConfig} from '@/lib/homepage-sections-server'
 import {groupHomepageCourses, summarizeLessonProgress} from '@/lib/homepage-grouping'
+import {courseCardSelect} from '@/lib/site-profile/course-card-select'
 
 /** Giữ mẫu trang cá nhân hiện có; domain chỉ đọc dữ liệu thuộc website, không dùng dữ liệu dự phòng. */
 export default async function ProfileHome({profile,customDomain=false,modules}:{profile:any;customDomain?:boolean;modules?:DomainModules}) {
@@ -33,7 +34,7 @@ export default async function ProfileHome({profile,customDomain=false,modules}:{
     ] = await Promise.all([
         customDomain ? (modules?.courses===false ? [] : prisma.course.findMany({
             where:courseWhere,
-            include:{courseCategory:true,teacherBankAccount:true,teacher:{select:{name:true}},_count:{select:{enrollments:{where:{status:'ACTIVE'}},lessons:true}}},
+            select:courseCardSelect,
             orderBy:[{pin:'asc'},{id:'asc'}]
         }).then(rows=>rows.map(c=>({...c,activeStudentCount:c._count.enrollments})))) : getCoursesForProfile(profile),
         customDomain ? null : getSurveyForProfile(profile),
