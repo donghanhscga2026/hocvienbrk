@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react'
 import CourseCard from '@/components/course/CourseCard'
 import { ChevronDown, ChevronUp, Clock, LayoutGrid } from 'lucide-react'
 import { useExpandWithCountdown } from '@/hooks/useExpandWithCountdown'
+import { loadHomepageCourses } from '@/lib/homepage-lazy-client'
 
 interface CourseCategoryGroupProps {
     categoryName: string
@@ -16,11 +17,13 @@ interface CourseCategoryGroupProps {
     profileSlug?: string | null
     showAllCourses?: boolean
     perCategory?: number
+    totalCount?: number
+    lazyGroups?: boolean
 }
 
 function CourseCategoryGroup({
     categoryName,
-    courses,
+    courses: initialCourses,
     session,
     enrollmentsMap,
     userPhone,
@@ -28,14 +31,35 @@ function CourseCategoryGroup({
     darkMode = false,
     profileSlug = null,
     showAllCourses = false,
-    perCategory = 3
+    perCategory = 3,
+    totalCount,
+    lazyGroups = false
 }: CourseCategoryGroupProps) {
     const { isExpanded, countdown, handleActivity, setIsExpanded } = useExpandWithCountdown(10)
     const groupRef = React.useRef<HTMLDivElement>(null)
+    // [Tối ưu Vercel gói 3] Trang chủ chỉ gửi sẵn vài khóa đầu mỗi nhóm;
+    // bấm xem thêm mới tải danh sách đầy đủ một lần qua API.
+    const [fullCourses, setFullCourses] = useState<any[] | null>(null)
+    const [loadingMore, setLoadingMore] = useState(false)
+    const courses = fullCourses || initialCourses
+    const total = totalCount ?? courses.length
 
-    const displayCount = showAllCourses ? (courses?.length || 0) : perCategory
+    const displayCount = showAllCourses ? total : perCategory
     const visibleCourses = isExpanded ? courses : courses.slice(0, displayCount)
-    const hasMore = courses.length > displayCount
+    const hasMore = total > displayCount
+
+    const toggleExpanded = async () => {
+        if (!isExpanded && lazyGroups && !fullCourses && total > initialCourses.length) {
+            setLoadingMore(true)
+            try {
+                const data = await loadHomepageCourses()
+                const group = data.groupedOtherCourses.find(g => g.category === categoryName)
+                if (group) setFullCourses(group.courses)
+            } catch { /* giữ nguyên danh sách sẵn có nếu tải lỗi */ }
+            setLoadingMore(false)
+        }
+        setIsExpanded(!isExpanded)
+    }
 
     return (
         <div 
@@ -58,7 +82,7 @@ function CourseCategoryGroup({
                             {categoryName}
                         </h3>
                         <p className="text-[10px] font-bold text-brk-accent uppercase">
-                            {courses.length} khóa học
+                            {total} khóa học
                         </p>
                     </div>
                 </div>
@@ -91,7 +115,8 @@ function CourseCategoryGroup({
             {hasMore && (
                 <div className="mt-6 flex justify-end">
                     <button
-                        onClick={() => setIsExpanded(!isExpanded)}
+                        onClick={toggleExpanded}
+                        disabled={loadingMore}
                         className={`group flex items-center gap-2 px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all active:scale-95 ${
                             isExpanded 
                             ? 'bg-brk-background-dark text-brk-on-primary shadow-lg shadow-black/10' 
@@ -101,7 +126,7 @@ function CourseCategoryGroup({
                         {isExpanded ? (
                             <> Thu gọn <ChevronUp className="w-3.5 h-3.5" /> </>
                         ) : (
-                            <> Xem thêm {courses.length - displayCount} khóa <ChevronDown className="w-3.5 h-3.5 animate-bounce group-hover:animate-none" /> </>
+                            <> {loadingMore ? 'Đang tải…' : `Xem thêm ${total - displayCount} khóa`} <ChevronDown className="w-3.5 h-3.5 animate-bounce group-hover:animate-none" /> </>
                         )}
                     </button>
                 </div>
@@ -114,7 +139,8 @@ interface CourseSectionProps {
     title: string
     courses?: any[]
     hiddenCourses?: any[]
-    groupedCourses?: { category: string, courses: any[] }[]
+    groupedCourses?: { category: string, courses: any[], totalCount?: number }[]
+    lazyGroups?: boolean
     session: any
     enrollmentsMap: any
     userPhone: string | null
@@ -139,7 +165,8 @@ export default function CourseSection({
     accentColor = 'bg-blue-600',
     profileSlug = null,
     showAllCourses = false,
-    perCategory = 3
+    perCategory = 3,
+    lazyGroups = false
 }: CourseSectionProps) {
     const { isExpanded, countdown, handleActivity, setIsExpanded } = useExpandWithCountdown(10)
 
@@ -168,6 +195,8 @@ export default function CourseSection({
                             profileSlug={profileSlug}
                             showAllCourses={showAllCourses}
                             perCategory={perCategory}
+                            totalCount={group.totalCount}
+                            lazyGroups={lazyGroups}
                         />
                     ))}
                 </div>

@@ -1,16 +1,14 @@
-import NextAuth from "next-auth"
-import { authConfig } from "./auth.config"
 import { NextResponse } from "next/server"
 import type { NextRequest, NextFetchEvent, NextMiddleware } from "next/server"
-import { activeDomain } from '@/lib/website/domains'
 import { domainRoute, requestHostname, isPlatformHost } from '@/lib/website/domain-shared'
-import prisma from '@/lib/prisma'
-import {courseBelongsToProfile} from '@/lib/site-profile/config'
-import { applicationKeys, type ApplicationKey } from '@/lib/website/applications'
 import { getDeploymentBrand } from '@/lib/site-profile/deployment-brand'
-import { appearanceKey, readAppearance } from '@/lib/wi300/appearance-service'
 
-const { auth } = NextAuth(authConfig)
+// [Tối ưu Vercel gói 3, 25/12/2026] Không import tĩnh NextAuth/Prisma/
+// appearance/domain libs ở đầu proxy: đa số lượt middleware trên host nền
+// tảng chỉ chặn slug lạ, chặn file dò quét hoặc gắn cookie giới thiệu, mà
+// bundle nặng khiến mỗi lần khởi động lạnh nạp cả đồ thị (~185ms CPU/lượt
+// đo từ Usage). Các nhánh thật sự cần mới import động tại chỗ; hành vi và
+// kết quả trả về giữ nguyên.
 
 interface AffiliateCookie {
     r: string
@@ -107,6 +105,10 @@ async function publishedCustomPageSlugs(): Promise<Set<string> | null> {
     const now = Date.now()
     if (slugLookupCache && now - slugLookupCache.at < SLUG_LOOKUP_TTL_MS) return slugLookupCache.slugs
     try {
+        const [{ default: prisma }, { appearanceKey, readAppearance }] = await Promise.all([
+            import('@/lib/prisma'),
+            import('@/lib/wi300/appearance-service'),
+        ])
         const { published } = await readAppearance(prisma, appearanceKey())
         const slugs = new Set(published.customPages.filter((page) => page.published && !page.deleted).map((page) => page.slug))
         slugLookupCache = { at: now, slugs }
@@ -168,9 +170,21 @@ function handlePlatformRequest(request: NextRequest, session: { user?: { role?: 
     return response
 }
 
-const proxyHandler = auth(async function proxy(request: NextRequest & { auth: any }) {
-    return handlePlatformRequest(request, request.auth as { user?: { role?: string } } | null)
-})
+let proxyHandlerPromise: Promise<NextMiddleware> | null = null
+/** Lớp auth chỉ nạp khi đường quản trị/dashboard thật sự cần kiểm tra vai trò. */
+function loadProxyHandler(): Promise<NextMiddleware> {
+    proxyHandlerPromise ??= (async () => {
+        const [{ default: NextAuth }, { authConfig }] = await Promise.all([
+            import('next-auth'),
+            import('./auth.config'),
+        ])
+        const { auth } = NextAuth(authConfig)
+        return auth(async function proxy(request: NextRequest & { auth: any }) {
+            return handlePlatformRequest(request, request.auth as { user?: { role?: string } } | null)
+        }) as unknown as NextMiddleware
+    })()
+    return proxyHandlerPromise
+}
 
 /** Chỉ các đường này mới cần lớp auth (kiểm tra vai trò/đăng nhập) ở proxy. */
 function needsAuthLayer(pathname: string) {
@@ -186,20 +200,22 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
         if(path.startsWith('/site-domain/')) return new NextResponse('Not found',{status:404})
         if(platformSlugCandidate(path) && shouldBlockUnknownSlug(path, await publishedCustomPageSlugs())) return new NextResponse('Not found',{status:404,headers:{'Cache-Control':'no-store','Content-Type':'text/plain; charset=utf-8'}})
         if(path.startsWith('/api/') && !ADMIN_ONLY_PREFIXES.some(p=>path.startsWith(p))) return NextResponse.next()
-        if(needsAuthLayer(path)) return (proxyHandler as unknown as NextMiddleware)(request,event)
+        if(needsAuthLayer(path)) return (await loadProxyHandler())(request,event)
         const response = handlePlatformRequest(request, null)
         if(process.env.SITE_VARIANT?.trim().toLowerCase()==='wi300') return (await import('@/lib/wi300/app-frame-response')).appFrameResponse(response,path)
         return response
     }
     if(path.startsWith('/.well-known/giautoandien-domain/')) return NextResponse.next()
     const domainStarted=performance.now()
+    const { activeDomain } = await import('@/lib/website/domains')
     const domain=await activeDomain(hostname)
     const domainDuration=performance.now()-domainStarted
     if(!domain) return new NextResponse('Tên miền chưa được xác minh hoặc đang tạm dừng.',{status:503,headers:{'Cache-Control':'no-store','Content-Type':'text/plain; charset=utf-8'}})
     if(path.startsWith('/ung-dung/')) {
         const key=path.slice('/ung-dung/'.length)
+        const { applicationKeys } = await import('@/lib/website/applications')
         if(!(applicationKeys as readonly string[]).includes(key)) return new NextResponse('Not found',{status:404})
-        if(!domain.applications[key as ApplicationKey]) return NextResponse.json({error:'Ứng dụng đã ngắt kết nối hoặc chưa được cấp.'},{status:403,headers:{'Cache-Control':'no-store'}})
+        if(!domain.applications[key as keyof typeof domain.applications]) return NextResponse.json({error:'Ứng dụng đã ngắt kết nối hoặc chưa được cấp.'},{status:403,headers:{'Cache-Control':'no-store'}})
     }
     const route=domainRoute(path,domain)
     if(route==='deny') return NextResponse.json({error:'Trang hoặc chức năng chưa được cấp cho website này.'},{status:403,headers:{'Cache-Control':'no-store'}})
@@ -207,6 +223,10 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
     if(coursePath) {
         let slug: string
         try { slug=decodeURIComponent(coursePath[1]).replace(/\$+$/,'') } catch { return new NextResponse('Not found',{status:404}) }
+        const [{ default: prisma }, { courseBelongsToProfile }] = await Promise.all([
+            import('@/lib/prisma'),
+            import('@/lib/site-profile/config'),
+        ])
         const course=await prisma.course.findUnique({where:{id_khoa:slug},select:{id:true,teacherId:true,categoryId:true,status:true}})
         const permitted=courseBelongsToProfile(domain.profile,course)
         if(!permitted) return new NextResponse('Khóa học không thuộc website này.',{status:404})
@@ -270,7 +290,12 @@ function saveRefCookie(
 export const config = {
     matcher: [
         // Host nền tảng: chỉ các đường proxy thật sự xử lý.
-        { source: '/', has: [{ type: 'host', value: '^((www\\.)?giautoandien\\.io\\.vn|[a-z0-9-]+\\.vercel\\.app|localhost|127\\.0\\.0\\.1)$' }] },
+        // [Tối ưu Vercel gói 3, 25/12/2026] Trang chủ '/' không qua proxy
+        // nữa: trên mặt classic proxy chỉ gắn header x-wi300-pathname (layout
+        // classic không dùng) rồi next(); link trang chủ có ?ref= vẫn qua
+        // entry query ref phía dưới để gắn cookie giới thiệu; wi300.vn đi
+        // matcher rộng nên không đổi, chỉ bản xem trước wi300 trên
+        // *.vercel.app mất hoãn session ở trang chủ (layout tự getSession).
         // [Tối ưu Vercel 21/12/2026] Đường một đoạn là trang thật đã biết
         // (PLATFORM_ROUTE_SEGMENTS + RESERVED_PATHS) không qua proxy nữa:
         // đo thật middleware ~185ms CPU/lượt mà trên các trang này proxy

@@ -179,95 +179,44 @@ export default function EmailVerifierTab() {
     }
   }
 
-  // Send batch loop
+  // [Tối ưu Vercel gói 3, 25/12/2026] Không còn vòng lặp send-batch giữ
+  // request Vercel chạy suốt quá trình gửi (và có thể trùng với hàng đợi
+  // GitHub Actions cùng nhặt campaign RUNNING này). Chiến dịch đã ở trạng
+  // thái RUNNING khi tạo, hàng đợi nền tự gửi; giao diện chỉ hỏi tiến độ.
   const startSendingEmails = async (cid: number, total: number) => {
     setSending(true)
     setSendPaused(false)
     isPausedRef.current = false
     isSendingRef.current = true
+    setSendLogs((prev) => [
+      { email: 'Đã xếp hàng gửi nền, hệ thống tự gửi và cập nhật tiến độ tại đây.', status: 'SUCCESS' },
+      ...prev.slice(0, 15)
+    ])
 
     let currentSent = 0
-
-    while (currentSent < total && isSendingRef.current) {
-      if (isPausedRef.current) {
-        setSending(false)
-        break
-      }
-
+    while (currentSent < total && isSendingRef.current && !isPausedRef.current) {
       try {
-        const batchRes = await fetch(`/api/admin/campaigns/${cid}/send-batch`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ batchSize: 10 }), 
-        })
-
-        if (batchRes.status === 429) {
-          const limitData = await batchRes.json()
-          setErrorMsg(limitData.error || 'Hệ thống đang tạm ngừng gửi do giới hạn hòm thư.')
-          setSendPaused(true)
-          isPausedRef.current = true
-          setSending(false)
-          break
-        }
-
-        const batchData = await batchRes.json()
-
-        if (batchData.success) {
-          const serverStats = batchData.stats || { totalSent: 0, totalSuccess: 0, totalFailed: 0 }
-          
-          setSendProgress({
-            total,
-            sent: serverStats.totalSent,
-            success: serverStats.totalSuccess,
-            failed: serverStats.totalFailed
-          })
-
-          // currentSent tính bằng tổng số đã xử lý (thành công + skip + lỗi) để đảm bảo điều kiện lặp thoát đúng khi gửi xong
-          currentSent = serverStats.totalSent + serverStats.totalFailed
-
-          const failedInThisBatch = batchData.failedInBatch || 0
-          const sentInThisBatch = batchData.sentInBatch || 0
-          const batchIndex = Math.ceil(currentSent / 10)
-
-          if (failedInThisBatch > 0) {
-            setSendLogs((prev) => [
-              { email: `Lô ${batchIndex}: Gửi lỗi ${failedInThisBatch} email. Kiểm tra cấu hình API key/SMTP.`, status: 'FAILED' },
-              ...prev.slice(0, 15)
-            ])
-          } else {
-            setSendLogs((prev) => [
-              { email: `Lô ${batchIndex}: Đã gửi thành công ${sentInThisBatch} email...`, status: 'SUCCESS' },
-              ...prev.slice(0, 15)
-            ])
-          }
-
-          if (batchData.finished || currentSent >= total) {
-            break
-          }
-
-          await new Promise((r) => setTimeout(r, 2000))
-        } else {
-          setErrorMsg(batchData.error || 'Lỗi gửi batch')
-          setSendPaused(true)
-          isPausedRef.current = true
-          break
-        }
+        const res = await fetch(`/api/admin/campaigns/${cid}/progress`)
+        if (!res.ok) throw new Error('Không đọc được tiến độ gửi')
+        const data = await res.json()
+        const sent = data.sentCount || 0
+        const failed = data.failedCount || 0
+        currentSent = sent + failed
+        setSendProgress({ total, sent, success: sent, failed })
+        if (currentSent >= total || data.status === 'COMPLETED' || data.status === 'FAILED') break
       } catch (e: any) {
         setErrorMsg(e.message)
-        setSendPaused(true)
-        isPausedRef.current = true
         break
       }
+      await new Promise((r) => setTimeout(r, 5000))
     }
 
-    // Chèn thông báo hoàn tất vào log
     if (currentSent >= total && isSendingRef.current) {
       setSendLogs((prev) => [
-        { email: `Hoàn thành: Đã gửi xong thư mẫu. Vui lòng nhấn nút "Quét Bounce & Phân Tích" ở trên.`, status: 'SUCCESS' },
+        { email: 'Hoàn thành: Đã gửi xong thư mẫu. Vui lòng nhấn nút "Quét Bounce & Phân Tích" ở trên.', status: 'SUCCESS' },
         ...prev
       ])
     }
-
     setSending(false)
     isSendingRef.current = false
   }

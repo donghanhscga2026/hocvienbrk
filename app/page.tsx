@@ -239,6 +239,14 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
   const safeCourses = Array.isArray(courses) ? courses : []
   const { myActiveCourses, myCompletedCourses, giftCourses, groupedOtherCourses } =
     groupHomepageCourses(safeCourses, myCourseIds, enrollmentsMap, sectionsConfig)
+  // [Tối ưu Vercel gói 3, 25/12/2026] Chỉ gửi sẵn số khóa đầu mỗi nhóm mà
+  // giao diện hiển thị; phần còn lại tải lười qua /api/homepage/courses khi
+  // khách bấm xem thêm, thay vì serialize cả danh mục vào mọi lượt xem.
+  const initialGroupedOtherCourses = groupedOtherCourses.map(group => ({
+    category: group.category,
+    courses: group.courses.slice(0, sectionsConfig.all.perCategory),
+    totalCount: group.courses.length,
+  }))
 
   return (
     <main className="min-h-screen" style={{
@@ -259,10 +267,11 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
       <Suspense fallback={<div className="flex justify-center p-8">⏳ Đang tải...</div>}>
         <HomePageClient
           profile={displayProfile as any}
-          courses={safeCourses}
+          courses={[]}
+          lazyGroups
           myActiveCourses={myActiveCourses}
           myCompletedCourses={myCompletedCourses}
-          groupedOtherCourses={groupedOtherCourses}
+          groupedOtherCourses={initialGroupedOtherCourses}
           giftCourses={giftCourses}
           sectionsConfig={sectionsConfig}
           posts={posts || []}

@@ -25,7 +25,7 @@ const configText = proxySource.slice(configStart)
 // Lấy mọi source + mẫu host từ văn bản config (matcher phải là hằng số tĩnh).
 const sources = [...configText.matchAll(/source:\s*'([^']+)'/g)].map((m) => m[1])
 const broadMatch = configText.match(/source:\s*"([^"]+)"/)
-ok(sources.length >= 12, 'Đủ các entry matcher gọn cho host nền tảng')
+ok(sources.length >= 11, 'Đủ các entry matcher gọn cho host nền tảng')
 ok(!!broadMatch, 'Còn matcher rộng cho host còn lại')
 const hostPatterns = [...configText.matchAll(/type: 'host', value: '([^']+)'/g)].map((m) => m[1])
 ok(hostPatterns.length === sources.length + 1, 'Mọi entry đều gắn điều kiện host')
@@ -50,13 +50,15 @@ const slimMatches = (pathname) => slimMatchers.some((fn) => fn(pathname))
 // Cập nhật 23/12/2026: route thật cấp 1 (/khoa-hoc, /login, /admin) đã bị
 // loại khỏi entry slug từ gói cắt 21/12 nên bỏ qua proxy; file dò quét đuôi
 // php/xml qua proxy để chặn 404 sớm (riêng /sitemap.xml được miễn trong proxy).
-for (const p of ['/', '/trang-tu-tao', '/admin', '/admin/users', '/dashboard/x',
+// Cập nhật 25/12/2026 (gói 3): trang chủ '/' bỏ qua proxy, chỉ link có
+// ?ref= mới qua entry query ref xét riêng phía dưới.
+for (const p of ['/trang-tu-tao', '/admin', '/admin/users', '/dashboard/x',
   '/api/admin/x', '/api/sync-tca/x', '/api/system-tree/x', '/site-domain/x',
   '/.env', '/.git/config', '/a/b/backup.sql', '/backup.sql',
   '/wp-login.php', '/xmlrpc.php', '/sitemap.xml']) {
   ok(slimMatches(p), 'Host nền tảng vẫn qua proxy: ' + p)
 }
-for (const p of ['/api/care-bridge/claim', '/api/care-bridge/watch-status', '/api/cron/web-push',
+for (const p of ['/', '/api/care-bridge/claim', '/api/care-bridge/watch-status', '/api/cron/web-push',
   '/api/webhooks/sepay', '/api/auth/session', '/api/notifications', '/khoa-hoc', '/login',
   '/khoa-hoc/abc/learn', '/bai-viet/123', '/tools/crm', '/robots.txt', '/sw.js', '/manifest.webmanifest']) {
   ok(!slimMatches(p), 'Host nền tảng bỏ qua proxy: ' + p)
