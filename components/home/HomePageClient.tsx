@@ -11,6 +11,7 @@ import Zero2HeroSurvey from '@/components/home/Zero2HeroSurvey'
 import CommunityBoard from '@/components/home/CommunityBoard'
 import { useMbwDashboard } from '@/components/mbw/MbwDashboardContext'
 import { checkEnrollmentStatusAction } from '@/app/actions/course-actions'
+import { loadHomepageCourses } from '@/lib/homepage-lazy-client'
 import { Check } from 'lucide-react'
 import {
   DEFAULT_HOMEPAGE_SECTIONS_CONFIG,
@@ -28,7 +29,8 @@ interface HomePageClientProps {
   courses: any[]
   myActiveCourses: any[]
   myCompletedCourses: any[]
-  groupedOtherCourses: { category: string; courses: any[] }[]
+  groupedOtherCourses: { category: string; courses: any[]; totalCount?: number }[]
+  lazyGroups?: boolean
   posts?: any[]
   session: any
   enrollmentsMap: Record<number, any>
@@ -64,7 +66,8 @@ function HomePageContent({
   resetSurveyAction,
   showAllCourses = false,
   giftCourses = [],
-  sectionsConfig
+  sectionsConfig,
+  lazyGroups = false
 }: HomePageClientProps) {
   const website=useDomainBrand()
   const searchParams = useSearchParams()
@@ -88,12 +91,26 @@ function HomePageContent({
     return () => window.clearTimeout(timer)
   }, [session?.user, openMbw, website])
 
+  // [Tối ưu Vercel gói 3] Trang chủ classic không còn gửi sẵn toàn bộ khóa
+  // trong HTML; link thanh toán sâu/khảo sát mới tải danh sách đầy đủ.
+  const [lazyCourses, setLazyCourses] = useState<any[] | null>(null)
+  const allCourses = courses.length > 0 ? courses : (lazyCourses || [])
+  useEffect(() => {
+    if (!lazyGroups || courses.length > 0) return
+    if (!paymentCourseId && !(survey && (survey.flow || survey.questions?.length > 0))) return
+    let cancelled = false
+    loadHomepageCourses()
+      .then(data => { if (!cancelled) setLazyCourses(data.courses) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [lazyGroups, courses.length, paymentCourseId, survey])
+
   useEffect(() => {
     if (paymentCourseId) {
-      const course = courses.find(c => c.id === parseInt(paymentCourseId))
+      const course = allCourses.find(c => c.id === parseInt(paymentCourseId))
       if (course) setCourseToPay(course)
     }
-  }, [paymentCourseId, courses])
+  }, [paymentCourseId, allCourses])
 
   const handleClosePayment = () => {
     setCourseToPay(null)
@@ -205,6 +222,7 @@ function HomePageContent({
           profileSlug={profile.slug}
           showAllCourses={showAllCourses}
           perCategory={sections.all.perCategory}
+          lazyGroups={lazyGroups}
         />
       </section>
     ) : null,
@@ -224,7 +242,7 @@ function HomePageContent({
             <RealityMap
               customPath={customPath}
               enrollmentsMap={enrollmentsMap}
-              allCourses={courses}
+              allCourses={allCourses}
               userGoal={userGoal || 'Hoàn thiện kỹ năng'}
               targetPointId={targetPointId}
               roadmapPoints={roadmapPoints}

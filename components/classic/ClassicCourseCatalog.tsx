@@ -128,7 +128,7 @@ export default async function ClassicCourseCatalog() {
               userId={userIdNum}
               accentColor="bg-blue-600"
               profileSlug={(safeProfile as any).slug}
-              showAllCourses
+              perCategory={6}
             />
           ) : (
             <p className="rounded-2xl border border-brk-outline bg-brk-surface p-6 text-brk-muted">Chưa có khóa học nào được công khai.</p>
