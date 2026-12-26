@@ -301,11 +301,12 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
                 lessonOrder: currentLessonData?.order,
                 currentMaxTime: liveProgress?.maxTime,
                 currentDuration: liveProgress?.duration,
+                images: data.images,
             })
 
             if (!(result as any)?.success) {
                 notify((result as any)?.message || 'Lỗi xử lý dữ liệu!', 'error')
-                return
+                return result as any
             }
 
             const res = result as any
@@ -313,7 +314,14 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
 
             const updatedProgress = {
                 ...(progressMap[currentLessonId!] || {}),
-                assignment: { reflection: data.reflection, links: data.links, supports: data.supports },
+                assignment: {
+                    reflection: data.reflection,
+                    links: data.links,
+                    supports: data.supports,
+                    // Ảnh minh chứng máy chủ đã lưu — giữ để form hiện đúng
+                    // khi cập nhật tiếp mà chưa tải lại trang.
+                    ...(res.images ? { images: res.images } : {}),
+                },
                 status: res.totalScore >= 5 ? 'COMPLETED' : 'IN_PROGRESS',
                 totalScore: res.totalScore,
                 // [FIX] Đồng bộ luôn breakdown điểm mới nhất — thiếu dòng này khiến
@@ -329,6 +337,7 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
                     setTimeout(() => handleLessonSelect(course.lessons[currentIndex + 1].id, true), 2000)
                 }
             }
+            return res
         } catch (error: any) {
             console.error("[SUBMIT-ERROR]", error)
             notify('Lỗi kết nối máy chủ!', 'error')
@@ -643,6 +652,8 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
                                             initialData={assignmentInitialData}
                                             onSaveDraft={assignmentFormRef}
                                             onDraftSaved={handleDraftSaved}
+                                            courseId={course.id}
+                                            imageMode={course.assignmentImageModes?.[currentLessonId!]}
                                         />
                                     </div>
                                 )}
@@ -685,6 +696,8 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
                             initialData={assignmentInitialData}
                             onSaveDraft={assignmentFormRef}
                             onDraftSaved={handleDraftSaved}
+                            courseId={course.id}
+                            imageMode={course.assignmentImageModes?.[currentLessonId!]}
                         />
                     </div>
                 )}

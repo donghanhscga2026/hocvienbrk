@@ -23,6 +23,20 @@ import { getCurrentDeploymentBrand } from '@/lib/site-profile/deployment-runtime
 import { WI300_LEARNING_PREFIX, WI300_COURSE_PREFIX, ensureWi300CourseVisibility } from '@/lib/wi300/course-visibility'
 import { saveOfferingDetails, readOfferingDetails, getEarlyBirdUsed } from '@/lib/offerings/server'
 import { parseOfferingDetails, earlyBirdState } from '@/lib/offerings/shared'
+import {
+    parseStoredImages,
+    removedImageKeys,
+    stampSubmittedImages,
+    validateSubmittedImages,
+    type AssignmentImage,
+    type SubmittedImageInput,
+} from '@/lib/assignment-images/shared'
+import {
+    assignmentImagesActiveForStudent,
+    assignmentImagesOwnerEmails,
+    deleteAssignmentImageObjects,
+    effectiveImageMode,
+} from '@/lib/assignment-images/server'
 
 /**
  * Đăng ký khóa học mới
@@ -732,10 +746,12 @@ export async function submitAssignmentAction({
     enrollmentId, lessonId, reflection, links, supports,
     isUpdate = false, lessonOrder,
     currentMaxTime, currentDuration,
+    images,
 }: {
     enrollmentId: number, lessonId: string, reflection: string, links: string[], supports: boolean[],
     isUpdate?: boolean, lessonOrder?: number,
     currentMaxTime?: number, currentDuration?: number,
+    images?: SubmittedImageInput[],
 }) {
     const logId = `[SUBMIT-${lessonId}]`
     const __t0 = Date.now() // [PERF-TEST] tạm đo, sẽ xoá sau khi có số liệu
@@ -823,6 +839,44 @@ export async function submitAssignmentAction({
             }
         }
 
+        // 2b. Ảnh minh chứng nộp kèm (chỉ khóa của chủ sở hữu trên
+        // giautoandien, xem lib/assignment-images). Chưa cấu hình chủ sở hữu
+        // thì bỏ qua hoàn toàn, không thêm truy vấn nào vào đường nộp bài.
+        // Khi tính năng không mở ở yêu cầu này (khác tên miền, chưa cấu hình
+        // kho) thì giữ nguyên ảnh đã nộp trước đó, không chặn nộp bài và
+        // không xóa ảnh của học viên.
+        let finalImages: AssignmentImage[] | null = null
+        let removedKeys: string[] = []
+        if (assignmentImagesOwnerEmails().length > 0) {
+            const previousProgress = await prisma.lessonProgress.findUnique({
+                where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
+                select: { assignment: true }
+            })
+            const previousImages = parseStoredImages(previousProgress?.assignment)
+            if (await assignmentImagesActiveForStudent(lesson.courseId)) {
+                const mode = await effectiveImageMode({ courseId: lesson.courseId, lessonId })
+                if (mode === 'off' && previousImages.length === 0 && (images == null || images.length === 0)) {
+                    finalImages = null
+                } else {
+                    const validated = validateSubmittedImages({
+                        input: images ?? previousImages.map(({ key, visibility }) => ({ key, visibility })),
+                        mode,
+                        courseId: lesson.courseId,
+                        lessonId,
+                        userId: Number(session.user.id),
+                    })
+                    if (!validated.ok) return { success: false, message: validated.message }
+                    finalImages = stampSubmittedImages(validated.images, previousImages, now.toISOString())
+                    removedKeys = removedImageKeys(previousImages, validated.images)
+                }
+            } else if (previousImages.length > 0) {
+                finalImages = previousImages
+            }
+        }
+        const assignmentData = finalImages != null
+            ? { reflection, links, supports, images: finalImages }
+            : { reflection, links, supports }
+
         // 3. Tính toán các đầu điểm
         const rawUrl = lesson.videoUrl ? String(lesson.videoUrl).trim() : ""
         const isYouTube = /youtu\.be\/|youtube\.com\/|v=|live\//.test(rawUrl)
@@ -860,12 +914,12 @@ export async function submitAssignmentAction({
             where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
             create: {
                 enrollmentId, lessonId,
-                assignment: { reflection, links, supports } as any,
+                assignment: assignmentData as any,
                 scores: { video: videoScore, reflection: reflectionScore, link: linkScore, support: supportScore, timing: timingScore } as any,
                 totalScore, status: totalScore >= 5 ? "COMPLETED" : "IN_PROGRESS", submittedAt: now
             },
             update: {
-                assignment: { reflection, links, supports } as any,
+                assignment: assignmentData as any,
                 scores: { video: videoScore, reflection: reflectionScore, link: linkScore, support: supportScore, timing: timingScore } as any,
                 totalScore, status: totalScore >= 5 ? "COMPLETED" : "IN_PROGRESS", submittedAt: now
             }
@@ -907,6 +961,14 @@ export async function submitAssignmentAction({
             })
         }
 
+        // Ảnh học viên đã gỡ khỏi bài nộp thì xóa file thật khỏi kho lưu trữ
+        // sau khi lưu thành công — chạy nền, không chặn phản hồi nộp bài.
+        if (removedKeys.length > 0) {
+            after(async () => {
+                await deleteAssignmentImageObjects(removedKeys)
+            })
+        }
+
         console.log(`[PERF-TEST] SUBMIT_RETURN t=${Date.now()} (+${Date.now() - __t0}ms since SUBMIT_START)`)
         // [FIX] Trả thêm "scores" breakdown — client (CoursePlayer) cần ghi lại
         // đúng giá trị này vào progressMap cục bộ, nếu không lần "Cập nhật" kế
@@ -915,7 +977,8 @@ export async function submitAssignmentAction({
         return {
             success: true,
             totalScore,
-            scores: { video: videoScore, reflection: reflectionScore, link: linkScore, support: supportScore, timing: timingScore }
+            scores: { video: videoScore, reflection: reflectionScore, link: linkScore, support: supportScore, timing: timingScore },
+            images: finalImages ?? undefined
         }
     } catch (error: any) {
         console.error(`${logId} ERROR:`, error)
@@ -940,15 +1003,29 @@ export async function saveAssignmentDraftAction({
 
         const validLinks = links.filter((l: string) => l && l.trim().length > 0)
 
+        // Lưu nháp không được làm mất ảnh minh chứng đã nộp trước đó — nháp
+        // chỉ chứa phần chữ/link/hỗ trợ, ảnh chỉ thay đổi khi bấm nộp bài.
+        let draftAssignment: Record<string, unknown> = { reflection, links: validLinks, supports }
+        if (assignmentImagesOwnerEmails().length > 0) {
+            const existing = await prisma.lessonProgress.findUnique({
+                where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
+                select: { assignment: true }
+            })
+            const existingImages = parseStoredImages(existing?.assignment)
+            if (existingImages.length > 0) {
+                draftAssignment = { ...draftAssignment, images: existingImages }
+            }
+        }
+
         await prisma.lessonProgress.upsert({
             where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
             create: {
                 enrollmentId, lessonId,
-                assignment: { reflection, links: validLinks, supports } as any,
+                assignment: draftAssignment as any,
                 status: "IN_PROGRESS"
             },
             update: {
-                assignment: { reflection, links: validLinks, supports } as any
+                assignment: draftAssignment as any
             }
         })
         console.log(`[PERF-TEST] DRAFT_SAVE_END t=${Date.now()} (+${Date.now() - __t0}ms)`)
