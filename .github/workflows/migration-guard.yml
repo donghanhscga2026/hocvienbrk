@@ -1,0 +1,37 @@
+name: Migration RLS Guard
+
+# Chốt chặn mẫu policy mở tái phát (vụ 14/12/2026: migration tạo bảng mới
+# sao chép *_anon_select / *_authenticated_all + GRANT cho anon khiến dữ
+# liệu đọc được bằng anon key công khai). Chỉ quét migration thay đổi
+# trong PR. Ngoại lệ công khai có chủ đích dùng comment rls-guard-allow.
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'prisma/migrations/**'
+      - 'scripts/check-migration-rls-guard.mjs'
+      - '.github/workflows/migration-guard.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rls-guard:
+    name: Migration RLS guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Check changed migrations
+        run: node scripts/check-migration-rls-guard.mjs
