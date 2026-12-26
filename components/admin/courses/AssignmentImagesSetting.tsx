@@ -11,14 +11,18 @@ import type { AssignmentImageMode } from '@/lib/assignment-images/shared'
  * form khóa/bài học.
  */
 
-const MODE_OPTIONS: { value: AssignmentImageMode; label: string; hint: string }[] = [
-    { value: 'off', label: 'Tắt', hint: 'Học viên không thấy mục up ảnh' },
-    { value: 'optional', label: 'Có mục up ảnh, không bắt buộc', hint: 'Học viên nộp kèm ảnh nếu muốn' },
-    { value: 'required', label: 'Bắt buộc nộp ảnh', hint: 'Phải có ít nhất 1 ảnh mới nộp được bài' },
+const MODE_OPTIONS: { value: AssignmentImageMode; label: string; shortLabel: string; hint: string }[] = [
+    { value: 'off', label: 'Tắt', shortLabel: 'Tắt', hint: 'Học viên không thấy mục up ảnh' },
+    { value: 'optional', label: 'Có mục up ảnh, không bắt buộc', shortLabel: 'Không bắt buộc', hint: 'Học viên nộp kèm ảnh nếu muốn' },
+    { value: 'required', label: 'Bắt buộc nộp ảnh', shortLabel: 'Bắt buộc', hint: 'Phải có ít nhất 1 ảnh mới nộp được bài' },
 ]
 
 function ModeLabel(mode: AssignmentImageMode): string {
     return MODE_OPTIONS.find(option => option.value === mode)?.label || mode
+}
+
+function ModeHint(mode: AssignmentImageMode): string {
+    return MODE_OPTIONS.find(option => option.value === mode)?.hint || ''
 }
 
 async function fetchSetting(query: string): Promise<any | null> {
@@ -46,20 +50,42 @@ async function saveSetting(body: Record<string, unknown>): Promise<{ ok: boolean
     }
 }
 
-function StorageNote({ storageConfigured }: { storageConfigured: boolean }) {
-    if (!storageConfigured) {
-        return (
-            <p className="text-xs font-semibold text-red-500">
-                Chưa cấu hình kho lưu trữ ảnh nên học viên chưa thấy mục up ảnh.
-                Cài đặt vẫn lưu được và sẽ có hiệu lực khi kho được cấu hình.
-            </p>
-        )
-    }
+function SegmentedControl<T extends string>({
+    options,
+    value,
+    disabled,
+    onChange,
+    ariaLabel,
+}: {
+    options: { value: T; label: string }[]
+    value: T
+    disabled: boolean
+    onChange: (value: T) => void
+    ariaLabel: string
+}) {
     return (
-        <p className="text-xs text-gray-500">
-            Học viên chỉ thấy mục up ảnh khi học trên giautoandien.io.vn.
-            Mỗi bài nộp tối đa 5 ảnh, ảnh không tính điểm.
-        </p>
+        <div
+            role="radiogroup"
+            aria-label={ariaLabel}
+            className="flex flex-wrap gap-0.5 rounded-full border border-gray-200 bg-gray-100 p-0.5"
+        >
+            {options.map(option => (
+                <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={value === option.value}
+                    disabled={disabled}
+                    onClick={() => onChange(option.value)}
+                    className={`min-h-9 rounded-full px-3.5 text-[13px] transition-colors disabled:opacity-60 ${value === option.value
+                        ? 'bg-indigo-600 font-bold text-white shadow-sm'
+                        : 'font-medium text-gray-500 hover:text-gray-800'
+                        }`}
+                >
+                    {option.label}
+                </button>
+            ))}
+        </div>
     )
 }
 
@@ -101,40 +127,31 @@ export function AssignmentImagesCourseSetting({ courseId }: { courseId: number }
     }
 
     return (
-        <section className="rounded-2xl border border-brk-outline bg-white p-5">
-            <h2 className="flex items-center gap-2 text-base font-bold text-gray-900">
-                <ImagePlus className="h-5 w-5 text-indigo-500" /> Ảnh minh chứng khi nộp bài
-                {saving && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
-            </h2>
-            <p className="mt-1 text-sm text-gray-500">
-                Cài đặt chung cho cả khóa. Từng bài học có thể đặt riêng trong hộp sửa bài,
-                cài đặt của bài thắng cài đặt của khóa.
+        <section className="rounded-2xl border border-brk-outline bg-white px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-[15px] font-bold text-gray-900">
+                    <ImagePlus className="h-5 w-5 text-indigo-500" /> Ảnh minh chứng khi nộp bài
+                    {saving && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
+                </h2>
+                <SegmentedControl
+                    options={MODE_OPTIONS.map(option => ({ value: option.value, label: option.shortLabel }))}
+                    value={mode}
+                    disabled={saving}
+                    onChange={handleChange}
+                    ariaLabel="Cài đặt ảnh minh chứng cho cả khóa"
+                />
+            </div>
+            <p className="mt-1.5 text-xs leading-5 text-gray-500">
+                {ModeHint(mode)}. Từng bài đặt riêng trong hộp sửa bài, cài đặt của bài thắng cài đặt của khóa.
+                Học viên chỉ thấy mục up ảnh khi học trên giautoandien.io.vn, mỗi bài nộp tối đa 5 ảnh, ảnh không tính điểm.
             </p>
-            <div className="mt-3 flex flex-col gap-2">
-                {MODE_OPTIONS.map(option => (
-                    <label
-                        key={option.value}
-                        className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 ${mode === option.value ? 'border-indigo-300 bg-indigo-50' : 'border-gray-200 hover:bg-gray-50'}`}
-                    >
-                        <input
-                            type="radio"
-                            name={`assignment-images-course-${courseId}`}
-                            checked={mode === option.value}
-                            onChange={() => handleChange(option.value)}
-                            disabled={saving}
-                            className="mt-0.5 h-4 w-4 accent-indigo-600"
-                        />
-                        <span>
-                            <span className="block text-sm font-bold text-gray-800">{option.label}</span>
-                            <span className="block text-xs text-gray-500">{option.hint}</span>
-                        </span>
-                    </label>
-                ))}
-            </div>
-            <div className="mt-3">
-                <StorageNote storageConfigured={storageConfigured} />
-                {error && <p className="mt-1 text-xs font-bold text-red-500">{error}</p>}
-            </div>
+            {!storageConfigured && (
+                <p className="mt-1 text-xs font-semibold text-red-500">
+                    Chưa cấu hình kho lưu trữ ảnh nên học viên chưa thấy mục up ảnh.
+                    Cài đặt vẫn lưu được và sẽ có hiệu lực khi kho được cấu hình.
+                </p>
+            )}
+            {error && <p className="mt-1 text-xs font-bold text-red-500">{error}</p>}
         </section>
     )
 }
@@ -179,33 +196,38 @@ export function AssignmentImagesLessonSetting({ lessonId }: { lessonId: string }
         }
     }
 
+    const effectiveMode = lessonMode ?? courseMode
+
     return (
-        <div className="space-y-1.5 rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3">
-            <label className="flex items-center gap-2 text-sm font-black text-indigo-700">
-                <ImagePlus className="h-4 w-4" /> Ảnh minh chứng khi nộp bài
-                {saving && <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />}
-            </label>
-            <select
-                value={lessonMode ?? 'inherit'}
-                onChange={e => handleChange(e.target.value)}
-                disabled={saving}
-                className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-sm font-bold text-gray-800 outline-none"
-                aria-label="Cài đặt ảnh minh chứng cho bài học này"
-            >
-                <option value="inherit">Theo khóa học (đang là: {ModeLabel(courseMode)})</option>
-                <option value="off">Tắt</option>
-                <option value="optional">Có mục up ảnh, không bắt buộc</option>
-                <option value="required">Bắt buộc nộp ảnh</option>
-            </select>
-            <p className="text-[11px] text-indigo-500">
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-sm font-black text-indigo-700">
+                    <ImagePlus className="h-4 w-4" /> Ảnh minh chứng khi nộp bài
+                    {saving && <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />}
+                </label>
+                <SegmentedControl
+                    options={[
+                        { value: 'inherit', label: 'Theo khóa học' },
+                        ...MODE_OPTIONS.map(option => ({ value: option.value as string, label: option.shortLabel })),
+                    ]}
+                    value={lessonMode ?? 'inherit'}
+                    disabled={saving}
+                    onChange={handleChange}
+                    ariaLabel="Cài đặt ảnh minh chứng cho bài học này"
+                />
+            </div>
+            <p className="mt-1.5 text-[11px] leading-4 text-indigo-500">
+                {lessonMode == null
+                    ? `Đang theo khóa học: ${ModeLabel(courseMode).toLowerCase()}. `
+                    : `${ModeHint(effectiveMode)}. `}
                 Thay đổi lưu ngay khi chọn. Học viên chỉ thấy mục up ảnh trên giautoandien.io.vn.
             </p>
             {!storageConfigured && (
-                <p className="text-[11px] font-semibold text-red-500">
+                <p className="mt-1 text-[11px] font-semibold text-red-500">
                     Chưa cấu hình kho lưu trữ ảnh nên học viên chưa thấy mục up ảnh.
                 </p>
             )}
-            {error && <p className="text-[11px] font-bold text-red-500">{error}</p>}
+            {error && <p className="mt-1 text-[11px] font-bold text-red-500">{error}</p>}
         </div>
     )
 }
