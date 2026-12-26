@@ -1,8 +1,27 @@
 import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { isBlockedHost } from './security/url-safety';
+
+// [BẢO MẬT 26/12/2026] File này chỉ chạy phía server (API route / server
+// action). Upload bằng service_role key để bucket 'uploads' không cần mở
+// quyền ghi cho anon nữa (policy anon INSERT/UPDATE/DELETE đã gỡ — trước đây
+// ai có anon key công khai cũng ghi/xóa được file). Thiếu service_role key
+// (chạy local) thì rơi về anon client như cũ.
+let adminClient: SupabaseClient | null = null;
+function getStorageClient(): SupabaseClient {
+    const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (url && serviceKey) {
+        if (!adminClient) {
+            adminClient = createClient(url, serviceKey, { auth: { persistSession: false } });
+        }
+        return adminClient;
+    }
+    return supabase;
+}
 
 /**
  * Lưu 1 file (Buffer) lên Supabase Storage (ưu tiên) — chỉ dự phòng ghi ổ đĩa
@@ -18,10 +37,11 @@ export async function saveUploadedFile(
     contentType: string
 ): Promise<string> {
     const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
     if (supabaseUrl && supabaseKey) {
-        const { data: uploadData, error: uploadError } = await supabase.storage
+        const storage = getStorageClient().storage;
+        const { data: uploadData, error: uploadError } = await storage
             .from('uploads')
             .upload(`${subDir}/${filename}`, buffer, {
                 contentType,
@@ -32,7 +52,7 @@ export async function saveUploadedFile(
         if (uploadError) {
             console.error(`❌ [saveUploadedFile] Lỗi Supabase Storage:`, uploadError.message);
         } else if (uploadData) {
-            const { data: publicUrlData } = supabase.storage
+            const { data: publicUrlData } = storage
                 .from('uploads')
                 .getPublicUrl(`${subDir}/${filename}`);
             if (publicUrlData?.publicUrl) {
@@ -75,12 +95,13 @@ export async function saveBase64Image(base64Data: string, subDir: string = 'avat
         // 1. THỬ ĐẨY LÊN SUPABASE STORAGE (ƯU TIÊN)
         // Lưu ý: Trên Server ta có thể dùng cả biến có hoặc không có NEXT_PUBLIC_
         const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-        const supabaseKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
         if (supabaseUrl && supabaseKey) {
             console.log(`☁️ [ImageUtils] Đang thử đẩy lên Supabase... (Bucket: uploads, Thư mục: ${subDir})`);
-            
-            const { data: uploadData, error: uploadError } = await supabase.storage
+
+            const storage = getStorageClient().storage;
+            const { data: uploadData, error: uploadError } = await storage
                 .from('uploads')
                 .upload(`${subDir}/${fileName}`, buffer, {
                     contentType: `image/${extension}`,
@@ -92,7 +113,7 @@ export async function saveBase64Image(base64Data: string, subDir: string = 'avat
                 console.error(`❌ [ImageUtils] Lỗi Supabase Storage:`, uploadError.message);
                 console.error(`🔍 [ImageUtils] Chi tiết lỗi:`, JSON.stringify(uploadError));
             } else if (uploadData) {
-                const { data: publicUrlData } = supabase.storage
+                const { data: publicUrlData } = storage
                     .from('uploads')
                     .getPublicUrl(`${subDir}/${fileName}`);
                 
