@@ -9,6 +9,7 @@ import Wi300Breadcrumb from '@/components/wi300/Wi300Breadcrumb'
 import { offeringWorkspaceHref } from '@/lib/offerings/shared'
 import { studentImageModesForCourse } from '@/lib/assignment-images/server'
 import { studentAssignmentContentsForCourse } from '@/lib/assignment-default/server'
+import { ensureAutoLessonForCourse, hiddenAutoLessonIdsForStudent } from '@/lib/auto-lesson/server'
 
 type PlaylistItem = {
   type: 'video' | 'doc'
@@ -75,6 +76,12 @@ export default async function CourseLearnPage({
     if (!hasAccess) redirect(`/courses/${id}?error=lib_access_denied`)
   }
 
+  // Tự tạo bài giảng mỗi ngày (chỉ khóa chủ sở hữu): kiểm tra lười trước
+  // khi tải danh sách bài để bài hôm nay kịp có mặt; khóa khác trả về ngay.
+  await ensureAutoLessonForCourse(course.id).catch(error => {
+    console.error('[auto-lesson] lazy ensure error:', error)
+  })
+
   // [PERF] enrollment và lessons độc lập với nhau (chỉ cần course.id) — chạy
   // song song thay vì lồng lessons vào trong course để tránh fetch lại
   // id/id_khoa/name_lop của course lần thứ 2.
@@ -131,19 +138,29 @@ export default async function CourseLearnPage({
     redirect(`/khoa-hoc/${id}`)
   }
 
+  // Bài tự tạo ẩn với học viên đến giờ hiện bài của ngày bài (mặc định
+  // 04:00); giảng viên phụ trách và quản trị vẫn thấy để sửa trước.
+  const isCourseManager = session?.user?.role === 'ADMIN' || course.teacherId === userId
+  const hiddenLessonIds = isCourseManager
+    ? new Set<string>()
+    : await hiddenAutoLessonIdsForStudent(course.id)
+  const visibleLessons = hiddenLessonIds.size
+    ? lessons.filter(lesson => !hiddenLessonIds.has(lesson.id))
+    : lessons
+
   // Mục up ảnh nộp bài: chỉ có dữ liệu khi khóa thuộc chủ sở hữu, đang truy
   // cập qua giautoandien và kho lưu trữ đã cấu hình; ngoài ra trả rỗng và
   // form nộp bài giữ nguyên như trước.
   const assignmentImageModes = await studentImageModesForCourse({
     courseId: course.id,
-    lessonIds: lessons.map(lesson => lesson.id),
+    lessonIds: visibleLessons.map(lesson => lesson.id),
   })
 
   // Nội dung bài tập mặc định: chỉ có dữ liệu khi khóa thuộc chủ sở hữu và
   // đang truy cập qua giautoandien; ngoài ra trả rỗng và form giữ nguyên.
   const assignmentContents = await studentAssignmentContentsForCourse({
     courseId: course.id,
-    lessonIds: lessons.map(lesson => lesson.id),
+    lessonIds: visibleLessons.map(lesson => lesson.id),
   })
 
   const brand = await getCurrentDeploymentBrand()
@@ -152,7 +169,7 @@ export default async function CourseLearnPage({
       {brand && <Wi300Breadcrumb title={course.name_lop} courseSlug={course.id_khoa} learning />}
       <div className={brand ? 'min-h-0 flex-1' : 'contents'}>
       <CoursePlayer
-        course={{ id: course.id, id_khoa: course.id_khoa, name_lop: course.name_lop, type: course.type, teacherId: course.teacherId, gieoHatEnabled: course.gieoHatEnabled, lessons, assignmentImageModes, assignmentContents }}
+        course={{ id: course.id, id_khoa: course.id_khoa, name_lop: course.name_lop, type: course.type, teacherId: course.teacherId, gieoHatEnabled: course.gieoHatEnabled, lessons: visibleLessons, assignmentImageModes, assignmentContents }}
         enrollment={enrollment}
         session={session}
       />

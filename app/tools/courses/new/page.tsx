@@ -28,6 +28,7 @@ import { AddLessonModal } from '@/components/admin/courses/AddLessonModal'
 import { LessonAnnouncementModal } from '@/components/admin/courses/LessonAnnouncementModal'
 import { AssignmentImagesCourseSetting } from '@/components/admin/courses/AssignmentImagesSetting'
 import { AssignmentDefaultCourseSetting, AssignmentDefaultLessonButton } from '@/components/admin/courses/AssignmentDefaultSetting'
+import { AutoLessonCourseSetting } from '@/components/admin/courses/AutoLessonSetting'
 
 function isValidDateFormat(str: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(str)
@@ -437,7 +438,16 @@ function CreateCourseContent() {
     }
 
     const handleDeleteLesson = async (lessonId: string) => {
-        if (!window.confirm('Bạn có chắc chắn muốn xóa bài học này?')) return
+        // Cảnh báo rõ khi bài đã có học viên nộp: xóa bài là mất cả bài nộp.
+        let submissions = 0
+        try {
+            const countRes = await fetch(`/api/auto-lesson/lesson-submissions?lessonId=${encodeURIComponent(lessonId)}`)
+            if (countRes.ok) submissions = (await countRes.json())?.submissions || 0
+        } catch { /* không đếm được thì vẫn hỏi xác nhận như cũ */ }
+        const confirmText = submissions > 0
+            ? `Bài học này đã có ${submissions} học viên nộp bài. Xóa bài sẽ mất luôn các bài nộp đó và không khôi phục được. Bạn có chắc chắn muốn xóa?`
+            : 'Bạn có chắc chắn muốn xóa bài học này?'
+        if (!window.confirm(confirmText)) return
         const res = await deleteLessonAction(lessonId)
         if (res.success) {
             setMessage({ type: 'success', text: 'Đã xóa bài học thành công!' })
@@ -1029,6 +1039,7 @@ function CreateCourseContent() {
                     <div className="space-y-4">
                         <AssignmentImagesCourseSetting courseId={Number(courseId)} />
                         <AssignmentDefaultCourseSetting courseId={Number(courseId)} />
+                        <AutoLessonCourseSetting courseId={Number(courseId)} />
                         <div className="flex flex-wrap justify-between items-center gap-2">
                             <h2 className="text-lg font-black text-gray-900 flex items-center gap-2 px-2 uppercase tracking-tight">
                                 <List className="w-5 h-5 text-indigo-500" /> Bài giảng ({lessons.length})

@@ -64,7 +64,8 @@ export function LessonEditModal({ lesson, onClose, onSave, onDelete, presentatio
 
     const handleDelete = async () => {
         if (!onDelete) return
-        if (!window.confirm('Bạn có chắc chắn muốn xóa bài học này?')) return
+        // Xác nhận xóa (kèm cảnh báo số bài đã nộp) nằm ở handleDeleteLesson
+        // phía trang quản trị, tránh hỏi hai lần.
         setDeleting(true)
         await onDelete(lesson.id)
         setDeleting(false)
