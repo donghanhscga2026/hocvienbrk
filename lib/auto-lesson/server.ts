@@ -118,7 +118,7 @@ export async function ensureAutoLessonForCourse(
                     courseId,
                     title,
                     order: (maxOrder._max.order ?? 0) + 1 + attempt,
-                    isDailyChallenge: true,
+                    isDailyChallenge: settings.requireAssignment === true,
                     videoUrl: null,
                     content: null,
                 },
