@@ -654,6 +654,7 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
                                             onDraftSaved={handleDraftSaved}
                                             courseId={course.id}
                                             imageMode={course.assignmentImageModes?.[currentLessonId!]}
+                                            assignmentContent={course.assignmentContents?.[currentLessonId!]}
                                         />
                                     </div>
                                 )}
@@ -698,6 +699,7 @@ export default function CoursePlayer({ course, enrollment: initialEnrollment, se
                             onDraftSaved={handleDraftSaved}
                             courseId={course.id}
                             imageMode={course.assignmentImageModes?.[currentLessonId!]}
+                            assignmentContent={course.assignmentContents?.[currentLessonId!]}
                         />
                     </div>
                 )}
