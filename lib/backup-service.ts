@@ -3,7 +3,8 @@ import prisma from '@/lib/prisma'
 import * as fs from 'fs'
 import * as path from 'path'
 import { execSync, spawnSync } from 'child_process'
-import { supabase } from '@/lib/supabase'
+import { gzipSync, gunzipSync } from 'zlib'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
 const BACKUP_DIR = path.join(process.cwd(), 'backups')
 // [FIX] Backup JSON trước đây chỉ ghi vào ổ đĩa server — không hoạt động
@@ -12,13 +13,34 @@ const BACKUP_DIR = path.join(process.cwd(), 'backups')
 // pg_dump vẫn CHỈ dùng được khi chạy local/VPS có cài pg_dump — đây là giới
 // hạn của chính binary pg_dump (không có trên Vercel), không phải vấn đề nơi
 // lưu trữ nên không thể khắc phục bằng cách đổi storage.
-const SUPABASE_BACKUP_PREFIX = 'backups'
+//
+// [BẢO MẬT 26/12/2026] Backup là bản sao TOÀN BỘ database nên TUYỆT ĐỐI
+// không ghi vào bucket public 'uploads' bằng anon key như trước (file tải
+// được không cần đăng nhập, đường dẫn đoán được). Từ nay chỉ ghi vào bucket
+// PRIVATE 'db-backups' bằng service_role key phía server. Thiếu
+// SUPABASE_SERVICE_ROLE_KEY thì backup báo lỗi rõ ràng, không rơi về bucket
+// public. File model nén gzip (.json.gz), manifest.json giữ nguyên văn để
+// liệt kê; chỉ giữ tối đa 3 bộ gần nhất.
+const BACKUP_BUCKET = 'db-backups'
+const MAX_KEEP_BACKUPS = 3
+
+function supabaseUrl(): string {
+    return process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || ''
+}
+
+let adminClient: SupabaseClient | null = null
+function getAdminClient(): SupabaseClient | null {
+    const url = supabaseUrl()
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
+    if (!url || !serviceKey) return null
+    if (!adminClient) {
+        adminClient = createClient(url, serviceKey, { auth: { persistSession: false } })
+    }
+    return adminClient
+}
 
 function isSupabaseConfigured(): boolean {
-    return Boolean(
-        (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL) &&
-        (process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
-    )
+    return getAdminClient() !== null
 }
 
 const EXCLUDE_MODELS = new Set(['_prisma_migrations'])
@@ -104,7 +126,17 @@ export function checkPgDump(): PgDumpStatus {
 async function backupJson(): Promise<BackupResult> {
     const timestamp = getTimestamp()
     const backupName = `db_${timestamp}`
-    const useSupabase = isSupabaseConfigured()
+    const admin = getAdminClient()
+    // Có URL Supabase mà thiếu service_role key: dừng và báo lỗi, tuyệt đối
+    // không ghi backup vào bucket public như trước.
+    if (supabaseUrl() && !admin) {
+        return {
+            success: false,
+            method: 'json',
+            error: 'Thiếu SUPABASE_SERVICE_ROLE_KEY — backup chỉ ghi vào bucket private db-backups bằng service_role key, không ghi bucket public.',
+        }
+    }
+    const useSupabase = admin !== null
 
     const models: { name: string; tableName: string }[] = Prisma.dmmf.datamodel.models.map((m: any) => ({
         name: m.name,
@@ -115,7 +147,7 @@ async function backupJson(): Promise<BackupResult> {
     let totalRecords = 0
     // Gom nội dung trong bộ nhớ trước — dùng chung cho cả 2 đích lưu, tránh
     // phải query lại nếu Supabase lỗi phải rơi về ghi local.
-    const files: { name: string; content: string }[] = []
+    const files: { name: string; content: Buffer; contentType: string }[] = []
 
     for (const model of models) {
         if (EXCLUDE_MODELS.has(model.name)) continue
@@ -123,22 +155,26 @@ async function backupJson(): Promise<BackupResult> {
 
         try {
             const data = await (prisma as any)[prismaKey].findMany()
-            files.push({ name: `${model.name}.json`, content: JSON.stringify(data, null, 2) })
+            files.push({
+                name: `${model.name}.json.gz`,
+                content: gzipSync(Buffer.from(JSON.stringify(data), 'utf-8')),
+                contentType: 'application/gzip',
+            })
             stats[model.name] = data.length
             totalRecords += data.length
         } catch { }
     }
 
     const manifest = { timestamp, createdAt: new Date().toISOString(), method: 'json', totalModels: Object.keys(stats).length, totalRecords, stats }
-    files.push({ name: 'manifest.json', content: JSON.stringify(manifest, null, 2) })
+    files.push({ name: 'manifest.json', content: Buffer.from(JSON.stringify(manifest, null, 2), 'utf-8'), contentType: 'application/json' })
 
-    if (useSupabase) {
+    if (useSupabase && admin) {
         let uploadFailed = false
         for (const file of files) {
-            const { error } = await supabase.storage
-                .from('uploads')
-                .upload(`${SUPABASE_BACKUP_PREFIX}/${backupName}/${file.name}`, Buffer.from(file.content, 'utf-8'), {
-                    contentType: 'application/json',
+            const { error } = await admin.storage
+                .from(BACKUP_BUCKET)
+                .upload(`${backupName}/${file.name}`, file.content, {
+                    contentType: file.contentType,
                     upsert: true,
                 })
             if (error) {
@@ -148,7 +184,7 @@ async function backupJson(): Promise<BackupResult> {
             }
         }
         if (!uploadFailed) {
-            await cleanupOldBackups(10)
+            await cleanupOldBackups(MAX_KEEP_BACKUPS)
             return { success: true, method: 'json', name: backupName, stats, totalRecords }
         }
         console.warn('⚠️ [Backup] Đẩy lên Supabase Storage thất bại, chuyển sang ghi ổ đĩa local (chỉ dùng được khi chạy local/VPS).')
@@ -158,10 +194,10 @@ async function backupJson(): Promise<BackupResult> {
     const backupDir = path.join(BACKUP_DIR, backupName)
     fs.mkdirSync(backupDir, { recursive: true })
     for (const file of files) {
-        fs.writeFileSync(path.join(backupDir, file.name), file.content, 'utf-8')
+        fs.writeFileSync(path.join(backupDir, file.name), file.content)
     }
 
-    await cleanupOldBackups(10)
+    await cleanupOldBackups(MAX_KEEP_BACKUPS)
 
     return { success: true, method: 'json', name: backupName, stats, totalRecords }
 }
@@ -198,7 +234,7 @@ async function backupPgDump(): Promise<BackupResult> {
         const manifest = { timestamp, createdAt: new Date().toISOString(), method: 'pg_dump', totalModels: 0, totalRecords: 0, sizeBytes: size }
         fs.writeFileSync(path.join(path.dirname(outputPath), `db_${timestamp}.manifest.json`), JSON.stringify(manifest, null, 2), 'utf-8')
 
-        await cleanupOldBackups(10)
+        await cleanupOldBackups(MAX_KEEP_BACKUPS)
 
         return { success: true, method: 'pg_dump', name: `db_${timestamp}.sql`, totalRecords: 0 }
     } catch (e: any) {
@@ -208,9 +244,11 @@ async function backupPgDump(): Promise<BackupResult> {
 
 // ─── List backups ────────────────────────────────────────────────
 async function listSupabaseJsonBackups(): Promise<BackupInfo[]> {
-    const { data: folders, error } = await supabase.storage
-        .from('uploads')
-        .list(SUPABASE_BACKUP_PREFIX, { sortBy: { column: 'name', order: 'desc' } })
+    const admin = getAdminClient()
+    if (!admin) return []
+    const { data: folders, error } = await admin.storage
+        .from(BACKUP_BUCKET)
+        .list('', { sortBy: { column: 'name', order: 'desc' } })
 
     if (error || !folders) return []
 
@@ -220,17 +258,17 @@ async function listSupabaseJsonBackups(): Promise<BackupInfo[]> {
         // đánh dấu đây là 1 prefix (thư mục ảo), không phải file.
         if (folder.id !== null) continue
 
-        const { data: files } = await supabase.storage
-            .from('uploads')
-            .list(`${SUPABASE_BACKUP_PREFIX}/${folder.name}`)
+        const { data: files } = await admin.storage
+            .from(BACKUP_BUCKET)
+            .list(folder.name)
         if (!files) continue
 
         const manifestFile = files.find(f => f.name === 'manifest.json')
         if (!manifestFile) continue
 
-        const { data: manifestBlob } = await supabase.storage
-            .from('uploads')
-            .download(`${SUPABASE_BACKUP_PREFIX}/${folder.name}/manifest.json`)
+        const { data: manifestBlob } = await admin.storage
+            .from(BACKUP_BUCKET)
+            .download(`${folder.name}/manifest.json`)
         if (!manifestBlob) continue
 
         try {
@@ -313,14 +351,15 @@ export async function listBackups(): Promise<BackupInfo[]> {
 export async function deleteBackup(name: string): Promise<{ success: boolean; error?: string }> {
     // pg_dump luôn có đuôi .sql và chỉ tồn tại ở local — JSON backup (Supabase
     // hoặc local dự phòng) không có đuôi file.
-    if (!name.endsWith('.sql') && isSupabaseConfigured()) {
-        const { data: files } = await supabase.storage
-            .from('uploads')
-            .list(`${SUPABASE_BACKUP_PREFIX}/${name}`)
+    const admin = getAdminClient()
+    if (!name.endsWith('.sql') && admin) {
+        const { data: files } = await admin.storage
+            .from(BACKUP_BUCKET)
+            .list(name)
         if (files && files.length > 0) {
-            const { error } = await supabase.storage
-                .from('uploads')
-                .remove(files.map(f => `${SUPABASE_BACKUP_PREFIX}/${name}/${f.name}`))
+            const { error } = await admin.storage
+                .from(BACKUP_BUCKET)
+                .remove(files.map(f => `${name}/${f.name}`))
             if (error) return { success: false, error: error.message }
             return { success: true }
         }
@@ -391,14 +430,14 @@ export async function restoreBackup(name: string, method: 'json' | 'pg_dump'): P
     if (!allFileNames) {
         return { success: false, error: 'Không tìm thấy backup (đã kiểm tra cả Supabase Storage và ổ đĩa local)' }
     }
-    const modelFiles = allFileNames.filter(f => f.endsWith('.json') && f !== 'manifest.json')
+    const modelFiles = allFileNames.filter(f => (f.endsWith('.json') || f.endsWith('.json.gz')) && f !== 'manifest.json')
 
     try {
         await prisma.$executeRawUnsafe("SET session_replication_role = replica")
 
         let imported = 0
         for (const file of modelFiles) {
-            const modelName = file.replace('.json', '')
+            const modelName = file.replace(/\.json(\.gz)?$/, '')
             const content = await readBackupFile(name, file)
             if (!content) continue
             const data = JSON.parse(content)
@@ -442,10 +481,11 @@ export async function restoreBackup(name: string, method: 'json' | 'pg_dump'): P
 // Đọc danh sách tên file của 1 backup JSON — ưu tiên Supabase Storage,
 // dự phòng ổ đĩa local. Dùng cho restore.
 async function listBackupFileNames(name: string): Promise<string[] | null> {
-    if (isSupabaseConfigured()) {
-        const { data: files } = await supabase.storage
-            .from('uploads')
-            .list(`${SUPABASE_BACKUP_PREFIX}/${name}`)
+    const admin = getAdminClient()
+    if (admin) {
+        const { data: files } = await admin.storage
+            .from(BACKUP_BUCKET)
+            .list(name)
         if (files && files.length > 0) return files.map(f => f.name)
     }
     const backupDir = path.join(BACKUP_DIR, name)
@@ -458,14 +498,21 @@ async function listBackupFileNames(name: string): Promise<string[] | null> {
 // Đọc nội dung 1 file trong backup JSON — ưu tiên Supabase Storage, dự phòng
 // ổ đĩa local.
 async function readBackupFile(name: string, filename: string): Promise<string | null> {
-    if (isSupabaseConfigured()) {
-        const { data: blob } = await supabase.storage
-            .from('uploads')
-            .download(`${SUPABASE_BACKUP_PREFIX}/${name}/${filename}`)
-        if (blob) return await blob.text()
+    const admin = getAdminClient()
+    if (admin) {
+        const { data: blob } = await admin.storage
+            .from(BACKUP_BUCKET)
+            .download(`${name}/${filename}`)
+        if (blob) {
+            const buf = Buffer.from(await blob.arrayBuffer())
+            return filename.endsWith('.gz') ? gunzipSync(buf).toString('utf-8') : buf.toString('utf-8')
+        }
     }
     const filePath = path.join(BACKUP_DIR, name, filename)
-    if (fs.existsSync(filePath)) return fs.readFileSync(filePath, 'utf-8')
+    if (fs.existsSync(filePath)) {
+        const buf = fs.readFileSync(filePath)
+        return filename.endsWith('.gz') ? gunzipSync(buf).toString('utf-8') : buf.toString('utf-8')
+    }
     return null
 }
 
@@ -496,20 +543,21 @@ function dirSize(dirPath: string): number {
 async function cleanupOldBackups(maxKeep: number) {
     // JSON backups: dọn trên Supabase Storage nếu có cấu hình, ngược lại
     // dọn thư mục JSON ở local.
-    if (isSupabaseConfigured()) {
-        const { data: folders } = await supabase.storage
-            .from('uploads')
-            .list(SUPABASE_BACKUP_PREFIX, { sortBy: { column: 'name', order: 'desc' } })
+    const admin = getAdminClient()
+    if (admin) {
+        const { data: folders } = await admin.storage
+            .from(BACKUP_BUCKET)
+            .list('', { sortBy: { column: 'name', order: 'desc' } })
         const backupFolders = (folders || []).filter(f => f.id === null && f.name.startsWith('db_'))
         if (backupFolders.length > maxKeep) {
             for (const folder of backupFolders.slice(maxKeep)) {
-                const { data: files } = await supabase.storage
-                    .from('uploads')
-                    .list(`${SUPABASE_BACKUP_PREFIX}/${folder.name}`)
+                const { data: files } = await admin.storage
+                    .from(BACKUP_BUCKET)
+                    .list(folder.name)
                 if (files && files.length > 0) {
-                    await supabase.storage
-                        .from('uploads')
-                        .remove(files.map(f => `${SUPABASE_BACKUP_PREFIX}/${folder.name}/${f.name}`))
+                    await admin.storage
+                        .from(BACKUP_BUCKET)
+                        .remove(files.map(f => `${folder.name}/${f.name}`))
                 }
             }
         }

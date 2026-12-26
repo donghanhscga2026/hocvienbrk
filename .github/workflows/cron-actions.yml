@@ -17,6 +17,10 @@ name: Cron Actions (ngoài Vercel)
 # ngoài Vercel. Lịch 15 phút tự bỏ qua job này. Cần thêm 2 secret
 # NEXT_PUBLIC_SUPABASE_URL + NEXT_PUBLIC_SUPABASE_ANON_KEY; thiếu thì
 # job báo đúng tên secret và dừng, không ghi đĩa tạm của runner.
+# Bảo mật 26/12/2026: backup ghi vào bucket PRIVATE db-backups bằng
+# secret SUPABASE_SERVICE_ROLE_KEY (bắt buộc thêm secret này trong
+# Settings > Secrets and variables > Actions); thiếu secret thì job
+# db-backup báo lỗi rõ ràng, không ghi vào bucket public.
 
 on:
   schedule:
@@ -106,6 +110,7 @@ jobs:
           WEB_PUSH_ORIGINS: ${{ secrets.WEB_PUSH_ORIGINS }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           # Nhóm a (academy): social-sync cần khóa này (secret đã cấp 14/12/2026).
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           TS_NODE_PROJECT: tsconfig.cron.json
