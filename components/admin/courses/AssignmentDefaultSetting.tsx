@@ -103,6 +103,7 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
     const [saving, setSaving] = useState(false)
     const [savedTick, setSavedTick] = useState(false)
     const [error, setError] = useState('')
+    const [expanded, setExpanded] = useState(false)
 
     useEffect(() => {
         let cancelled = false
@@ -150,8 +151,11 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
     }
 
     const handleSaveContent = async () => {
-        await persist(enabled, draft)
+        const ok = await persist(enabled, draft)
+        if (ok) setExpanded(false)
     }
+
+    const excerpt = savedContent.trim().replace(/\s+/g, ' ')
 
     return (
         <section className="rounded-2xl border border-brk-outline bg-white px-4 py-3">
@@ -160,20 +164,43 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
                     <ClipboardList className="h-5 w-5 text-indigo-500" /> Nội dung bài tập mặc định
                     {saving && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
                 </h2>
-                <button
-                    type="button"
-                    role="switch"
-                    aria-checked={enabled}
-                    aria-label="Bật nội dung bài tập mặc định cho cả khóa"
-                    disabled={saving}
-                    onClick={handleToggle}
-                    className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-60 ${enabled ? 'bg-indigo-600' : 'bg-gray-300'}`}
-                >
-                    <span
-                        className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${enabled ? 'left-[22px]' : 'left-0.5'}`}
-                    />
-                </button>
+                <div className="flex items-center gap-2">
+                    <button
+                        type="button"
+                        aria-expanded={expanded}
+                        onClick={() => setExpanded(!expanded)}
+                        className="min-h-9 rounded-full border border-gray-200 bg-gray-50 px-3.5 text-[13px] font-medium text-gray-700 transition-colors hover:bg-gray-100"
+                    >
+                        {expanded ? 'Thu gọn ▴' : 'Soạn nội dung ▾'}
+                    </button>
+                    <button
+                        type="button"
+                        role="switch"
+                        aria-checked={enabled}
+                        aria-label="Bật nội dung bài tập mặc định cho cả khóa"
+                        disabled={saving}
+                        onClick={handleToggle}
+                        className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-60 ${enabled ? 'bg-indigo-600' : 'bg-gray-300'}`}
+                    >
+                        <span
+                            className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${enabled ? 'left-[22px]' : 'left-0.5'}`}
+                        />
+                    </button>
+                </div>
             </div>
+            {!expanded && (
+                <p className="mt-1.5 truncate text-xs leading-5 text-gray-500">
+                    {enabled
+                        ? `Đang bật, áp dụng cho ${applyingLessons}/${totalLessons} bài học.`
+                        : 'Đang tắt, học viên chưa thấy nội dung bài tập mặc định.'}
+                    {excerpt && <> Nội dung: “{excerpt.length > 90 ? `${excerpt.slice(0, 90)}…` : excerpt}”</>}
+                    {savedTick && !dirty && (
+                        <span className="ml-1 font-semibold text-green-600">Đã lưu</span>
+                    )}
+                </p>
+            )}
+            {expanded && (
+                <>
             <p className="mt-1.5 text-xs leading-5 text-gray-500">
                 Viết nội dung giao bài một lần cho cả khóa, học viên thấy phía trên form nộp bài ở mọi buổi.
                 Buổi nào khác thì bấm nút Bài tập trên dòng buổi đó để chỉnh riêng.
@@ -210,6 +237,8 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
                     </button>
                 </div>
             </div>
+                </>
+            )}
             {error && <p className="mt-1 text-xs font-bold text-red-500">{error}</p>}
         </section>
     )
