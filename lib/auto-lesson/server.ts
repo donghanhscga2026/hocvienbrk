@@ -2,6 +2,14 @@ import 'server-only'
 import prisma from '@/lib/prisma'
 import { isAssignmentImagesOwnerCourse } from '@/lib/assignment-images/server'
 import {
+    pickPreparedForDate,
+    resolvePreparedLessonTitle,
+} from '@/lib/assignment-prepared/shared'
+import {
+    applyPickedPreparedEntry,
+    readPreparedSettings,
+} from '@/lib/assignment-prepared/server'
+import {
     addDays,
     autoLessonSkipReason,
     isAutoLessonRevealed,
@@ -95,7 +103,17 @@ export async function ensureAutoLessonForCourse(
     const skip = autoLessonSkipReason(settings, targetDate, markers.length)
     if (skip) return { created: false, date: targetDate, reason: skip }
 
-    const title = renderAutoLessonTitle(settings.titleTemplate, targetDate)
+    // Bài tập soạn trước: bài gắn theo ngày thắng hàng đợi, không có thì
+    // buổi này dùng nội dung mặc định của khóa như trước. Chỉ chọn ở đây,
+    // tiêu hao thật sau khi bài giảng và dấu mốc đã tạo thành công.
+    const prepared = pickPreparedForDate(
+        await readPreparedSettings(courseId),
+        targetDate,
+    )
+    const title = resolvePreparedLessonTitle(
+        prepared.picked,
+        renderAutoLessonTitle(settings.titleTemplate, targetDate),
+    )
     const sameTitle = await prisma.lesson.findFirst({
         where: { courseId, title },
         select: { id: true },
@@ -151,6 +169,15 @@ export async function ensureAutoLessonForCourse(
             return { created: false, date: targetDate, reason: 'exists' }
         }
         throw error
+    }
+
+    if (prepared.picked) {
+        await applyPickedPreparedEntry({
+            courseId,
+            lessonId: lesson.id,
+            picked: prepared.picked,
+            nextSettings: prepared.nextSettings,
+        })
     }
 
     await prisma.course.update({
