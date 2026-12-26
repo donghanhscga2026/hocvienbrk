@@ -2,18 +2,13 @@
 
 import { useEffect, useState } from 'react'
 import { ImagePlus, Loader2 } from 'lucide-react'
-import {
-    getAssignmentImagesCourseSettingAction,
-    getAssignmentImagesLessonSettingAction,
-    setAssignmentImagesCourseModeAction,
-    setAssignmentImagesLessonModeAction,
-} from '@/app/actions/assignment-images-actions'
 import type { AssignmentImageMode } from '@/lib/assignment-images/shared'
 
 /**
  * Cài đặt mục up ảnh nộp bài. Chỉ hiện với khóa của chủ sở hữu được bật tính
  * năng; khóa của giảng viên khác không thấy mục này. Thay đổi lưu ngay khi
- * chọn, không phụ thuộc nút lưu của form khóa/bài học.
+ * chọn qua /api/assignment-images/settings, không phụ thuộc nút lưu của
+ * form khóa/bài học.
  */
 
 const MODE_OPTIONS: { value: AssignmentImageMode; label: string; hint: string }[] = [
@@ -24,6 +19,31 @@ const MODE_OPTIONS: { value: AssignmentImageMode; label: string; hint: string }[
 
 function ModeLabel(mode: AssignmentImageMode): string {
     return MODE_OPTIONS.find(option => option.value === mode)?.label || mode
+}
+
+async function fetchSetting(query: string): Promise<any | null> {
+    try {
+        const response = await fetch(`/api/assignment-images/settings?${query}`)
+        if (!response.ok) return null
+        return await response.json()
+    } catch {
+        return null
+    }
+}
+
+async function saveSetting(body: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+    try {
+        const response = await fetch('/api/assignment-images/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        })
+        const data = await response.json().catch(() => null)
+        if (!response.ok) return { ok: false, error: data?.error }
+        return { ok: true }
+    } catch {
+        return { ok: false }
+    }
 }
 
 function StorageNote({ storageConfigured }: { storageConfigured: boolean }) {
@@ -53,15 +73,15 @@ export function AssignmentImagesCourseSetting({ courseId }: { courseId: number }
 
     useEffect(() => {
         let cancelled = false
-        getAssignmentImagesCourseSettingAction(courseId).then(res => {
+        fetchSetting(`courseId=${courseId}`).then(setting => {
             if (cancelled) return
-            if (res.success) {
-                setVisible(res.setting.visible)
-                setStorageConfigured(res.setting.storageConfigured)
-                setMode(res.setting.mode)
+            if (setting) {
+                setVisible(!!setting.visible)
+                setStorageConfigured(!!setting.storageConfigured)
+                if (setting.mode) setMode(setting.mode)
             }
             setLoading(false)
-        }).catch(() => { if (!cancelled) setLoading(false) })
+        })
         return () => { cancelled = true }
     }, [courseId])
 
@@ -72,9 +92,9 @@ export function AssignmentImagesCourseSetting({ courseId }: { courseId: number }
         setMode(next)
         setSaving(true)
         setError('')
-        const res = await setAssignmentImagesCourseModeAction(courseId, next)
+        const res = await saveSetting({ courseId, mode: next })
         setSaving(false)
-        if (!res.success) {
+        if (!res.ok) {
             setMode(previous)
             setError(res.error || 'Không lưu được cài đặt, vui lòng thử lại.')
         }
@@ -130,16 +150,16 @@ export function AssignmentImagesLessonSetting({ lessonId }: { lessonId: string }
 
     useEffect(() => {
         let cancelled = false
-        getAssignmentImagesLessonSettingAction(lessonId).then(res => {
+        fetchSetting(`lessonId=${encodeURIComponent(lessonId)}`).then(setting => {
             if (cancelled) return
-            if (res.success) {
-                setVisible(res.setting.visible)
-                setStorageConfigured(res.setting.storageConfigured)
-                setLessonMode(res.setting.lessonMode)
-                setCourseMode(res.setting.courseMode)
+            if (setting) {
+                setVisible(!!setting.visible)
+                setStorageConfigured(!!setting.storageConfigured)
+                setLessonMode(setting.lessonMode ?? null)
+                if (setting.courseMode) setCourseMode(setting.courseMode)
             }
             setLoading(false)
-        }).catch(() => { if (!cancelled) setLoading(false) })
+        })
         return () => { cancelled = true }
     }, [lessonId])
 
@@ -151,9 +171,9 @@ export function AssignmentImagesLessonSetting({ lessonId }: { lessonId: string }
         setLessonMode(next)
         setSaving(true)
         setError('')
-        const res = await setAssignmentImagesLessonModeAction(lessonId, next)
+        const res = await saveSetting({ lessonId, mode: next })
         setSaving(false)
-        if (!res.success) {
+        if (!res.ok) {
             setLessonMode(previous)
             setError(res.error || 'Không lưu được cài đặt, vui lòng thử lại.')
         }
