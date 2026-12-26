@@ -336,6 +336,22 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
                             </div>
                         </div>
                     </div>
+                    <label className="mt-3 flex cursor-pointer items-start gap-2">
+                        <input
+                            type="checkbox"
+                            checked={settings.requireAssignment}
+                            disabled={saving}
+                            onChange={event => update({ requireAssignment: event.target.checked })}
+                            className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600 disabled:opacity-60"
+                        />
+                        <span className="text-[13px] leading-5 text-gray-700">
+                            <span className="font-semibold">Bài tập bắt buộc</span>
+                            <span className="text-gray-500">
+                                {' '}— học viên phải hoàn thành bài tập mới chuyển được bài mới.
+                                Mặc định tắt, chỉ áp dụng cho bài tạo từ lần tiếp theo.
+                            </span>
+                        </span>
+                    </label>
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                         <p className="text-xs leading-5 text-gray-500">
                             {statusLine(settings, status)}

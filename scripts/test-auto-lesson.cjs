@@ -17,6 +17,7 @@ const base = {
     endDate: null,
     weekdays: [0, 1, 2, 3, 4, 5, 6],
     titleTemplate: 'Buổi {dd/MM}',
+    requireAssignment: false,
 }
 
 // Đọc cài đặt: dữ liệu hỏng về mặc định tắt
@@ -30,6 +31,26 @@ assert.deepEqual(
         totalSessions: null,
         weekdays: [1],
     },
+)
+
+// Bài tập bắt buộc: mặc định tắt, cài đặt cũ không có trường này cũng
+// tắt, chỉ bật khi lưu đúng giá trị true
+assert.equal(shared.AUTO_LESSON_DEFAULT_SETTINGS.requireAssignment, false)
+assert.equal(shared.parseAutoLessonSettings(base).requireAssignment, false)
+const { requireAssignment: _omitted, ...legacySettings } = base
+assert.equal(shared.parseAutoLessonSettings(legacySettings).requireAssignment, false)
+assert.equal(
+    shared.parseAutoLessonSettings({ ...base, requireAssignment: true }).requireAssignment,
+    true,
+)
+assert.equal(
+    shared.parseAutoLessonSettings({ ...base, requireAssignment: 'true' }).requireAssignment,
+    false,
+)
+assert.equal(
+    shared.validateAutoLessonSettings({ ...base, requireAssignment: true }).settings
+        .requireAssignment,
+    true,
 )
 
 // Kiểm tra cài đặt gửi lên

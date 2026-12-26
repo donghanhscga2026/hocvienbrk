@@ -31,6 +31,9 @@ export interface AutoLessonSettings {
     weekdays: number[]
     /** Mẫu tiêu đề, hỗ trợ {dd/MM}, {dd-MM}, {yyyy}. */
     titleTemplate: string
+    /** Bài tự tạo có bật "Bài tập bắt buộc" không: học viên phải hoàn
+     *  thành bài tập mới chuyển được bài mới. Mặc định tắt. */
+    requireAssignment: boolean
 }
 
 export const AUTO_LESSON_DEFAULT_SETTINGS: AutoLessonSettings = {
@@ -44,6 +47,7 @@ export const AUTO_LESSON_DEFAULT_SETTINGS: AutoLessonSettings = {
     endDate: null,
     weekdays: [0, 1, 2, 3, 4, 5, 6],
     titleTemplate: 'Buổi {dd/MM}',
+    requireAssignment: false,
 }
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -97,6 +101,7 @@ export function parseAutoLessonSettings(value: unknown): AutoLessonSettings {
             typeof record.titleTemplate === 'string' && record.titleTemplate.trim()
                 ? record.titleTemplate.trim().slice(0, 120)
                 : AUTO_LESSON_DEFAULT_SETTINGS.titleTemplate,
+        requireAssignment: record.requireAssignment === true,
     }
 }
 
