@@ -26,6 +26,7 @@ import { LessonEditModal } from '@/components/admin/courses/LessonEditModal'
 import { AddLessonModal } from '@/components/admin/courses/AddLessonModal'
 
 import { LessonAnnouncementModal } from '@/components/admin/courses/LessonAnnouncementModal'
+import { AssignmentImagesCourseSetting } from '@/components/admin/courses/AssignmentImagesSetting'
 
 function isValidDateFormat(str: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(str)
@@ -1025,6 +1026,7 @@ function CreateCourseContent() {
 
                 {isEditMode && activeTab === 'lessons' && (
                     <div className="space-y-4">
+                        <AssignmentImagesCourseSetting courseId={Number(courseId)} />
                         <div className="flex flex-wrap justify-between items-center gap-2">
                             <h2 className="text-lg font-black text-gray-900 flex items-center gap-2 px-2 uppercase tracking-tight">
                                 <List className="w-5 h-5 text-indigo-500" /> Bài giảng ({lessons.length})

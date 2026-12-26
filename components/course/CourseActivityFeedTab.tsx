@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import { Loader2, MessageSquare, FileCheck2 } from 'lucide-react'
 import { getCourseActivityFeedAction } from '@/app/actions/admin-actions'
+import SubmissionImages from './SubmissionImages'
+import type { AssignmentImage } from '@/lib/assignment-images/shared'
 
 type FeedItem = {
     type: 'comment' | 'submission'
@@ -16,6 +18,7 @@ type FeedItem = {
     createdAt: string | Date
     content: string
     totalScore: number | null
+    images?: AssignmentImage[]
 }
 
 function formatDateTime(date: string | Date) {
@@ -53,6 +56,11 @@ function FeedRow({ item }: { item: FeedItem }) {
                 </div>
                 {item.content && (
                     <p className="text-[12px] text-gray-600 whitespace-pre-wrap mt-1 bg-gray-50 rounded-lg p-2">{item.content}</p>
+                )}
+                {item.images && item.images.length > 0 && (
+                    <div className="mt-2">
+                        <SubmissionImages images={item.images} />
+                    </div>
                 )}
                 <div className="flex items-center gap-1 text-[10px] text-gray-400 mt-1">
                     {isComment ? <MessageSquare className="w-3 h-3" /> : <FileCheck2 className="w-3 h-3" />}

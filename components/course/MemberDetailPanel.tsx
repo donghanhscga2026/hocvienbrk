@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { X, Loader2, Link2, MessageSquare, PlayCircle } from 'lucide-react'
 import MemberDayMatrix from './MemberDayMatrix'
 import { DayStatus } from './MemberDayChips'
+import SubmissionImages from './SubmissionImages'
+import { parseStoredImages } from '@/lib/assignment-images/shared'
 import { getMemberSubmissionHistoryAction } from '@/app/actions/admin-actions'
 
 function localPhone(phone: string | null | undefined) {
@@ -116,6 +118,7 @@ function HistoryEntry({ day, highlighted }: { day: HistoryDay; highlighted: bool
                     {day.assignment?.reflection && (
                         <p className="text-[11px] text-gray-600 whitespace-pre-wrap bg-gray-50 rounded-lg p-2">{day.assignment.reflection}</p>
                     )}
+                    <SubmissionImages images={parseStoredImages(day.assignment)} />
                     {links.length > 0 && (
                         <div className="flex flex-col gap-0.5">
                             {links.map((l, i) => (

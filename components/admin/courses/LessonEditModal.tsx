@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Loader2, X, Save, Trash2, Upload } from 'lucide-react'
 import { LessonPartsEditor } from './LessonPartsEditor'
+import { AssignmentImagesLessonSetting } from './AssignmentImagesSetting'
 import { parseLessonToParts, serializeLessonParts, type LessonPartDraft } from '@/lib/course/lesson-parts'
 
 export function LessonEditModal({ lesson, onClose, onSave, onDelete, presentation = 'modal' }: {
@@ -131,6 +132,8 @@ export function LessonEditModal({ lesson, onClose, onSave, onDelete, presentatio
                             <p className="text-[10px] text-orange-500/70">Thành viên phải ghi nhận (làm bài tập) trước khi chuyển sang bài khác</p>
                         </div>
                     </label>
+
+                    <AssignmentImagesLessonSetting lessonId={lesson.id} />
 
                     {error && <p className="text-xs text-red-500 font-bold">{error}</p>}
 

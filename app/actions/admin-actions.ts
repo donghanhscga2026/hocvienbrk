@@ -21,6 +21,7 @@ import { formatCourseSaveError } from "@/lib/course/errors"
 import { getCurrentDeploymentBrand } from "@/lib/site-profile/deployment-runtime"
 import { setWi300CourseVisibility, wi300CoursePreferences } from "@/lib/wi300/course-visibility"
 import { saveOfferingDetails } from '@/lib/offerings/server'
+import { parseStoredImages } from '@/lib/assignment-images/shared'
 
 // Helper to check admin permission
 async function checkAdmin() {
@@ -1044,6 +1045,7 @@ export async function getCourseActivityFeedAction(courseId: number, limit: numbe
     try {
         const access = await checkCourseRosterAccess(courseId)
         if (access.error) return { success: false, error: access.error }
+        const viewerId = Number((await auth())?.user?.id)
 
         const take = Math.min(100, Math.max(1, limit))
 
@@ -1087,6 +1089,7 @@ export async function getCourseActivityFeedAction(courseId: number, limit: numbe
                 createdAt: c.createdAt,
                 content: c.content,
                 totalScore: null as number | null,
+                images: [] as ReturnType<typeof parseStoredImages>,
             })),
             ...submissions.map(s => ({
                 type: 'submission' as const,
@@ -1099,6 +1102,14 @@ export async function getCourseActivityFeedAction(courseId: number, limit: numbe
                 createdAt: s.submittedAt as Date,
                 content: (s.assignment as any)?.reflection || '',
                 totalScore: s.totalScore,
+                // Ảnh cả lớp hiện cho bạn học; ảnh riêng tư chỉ giảng viên/
+                // quản trị (canViewPhone) và chính học viên đó thấy trong
+                // nhật ký. Quyền mở từng ảnh vẫn kiểm tra lại ở đường dẫn xem.
+                images: parseStoredImages(s.assignment).filter(image =>
+                    image.visibility === 'class' ||
+                    access.canViewPhone ||
+                    s.enrollment.user.id === viewerId
+                ),
             })),
         ]
             .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())

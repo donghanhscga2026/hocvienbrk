@@ -4,6 +4,8 @@ import CoursePicker from './CoursePicker'
 import type { Prisma } from '@prisma/client'
 import type { LearningProfile } from '@/lib/learning-profile/service'
 import { learningProfileHref } from '@/lib/learning-profile/shared'
+import SubmissionImages from '@/components/course/SubmissionImages'
+import { parseStoredImages } from '@/lib/assignment-images/shared'
 
 const button = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50'
 const card = 'rounded-2xl border border-slate-200 bg-white p-4 sm:p-6'
@@ -81,15 +83,17 @@ export default function LearningProfileView({ data }: { data: LearningProfile })
             {selected.lessons.map(lesson => {
               const assignment = record(lesson.assignment), scores = record(lesson.scores), links = safeLinks(assignment.links)
               const reflection = typeof assignment.reflection === 'string' ? assignment.reflection.slice(0, 10000) : ''
+              const images = parseStoredImages(assignment)
               return <details key={lesson.id} className="group rounded-xl border border-slate-200 bg-white p-3 sm:px-4">
                 <summary className="min-h-11 cursor-pointer space-y-2 marker:text-emerald-700"><span className="break-words font-semibold">Bài {lesson.order}: {lesson.title}</span><span className="ml-2 inline-block rounded-full bg-slate-100 px-3 py-1 text-xs">{lesson.submissionStatus}</span><p className="text-sm text-slate-500">{lesson.status === 'COMPLETED' ? 'Đã hoàn thành bài' : lesson.status === 'NOT_STARTED' ? 'Chưa ghi nhận học' : 'Đang học'}{lesson.watchPercent != null && ` · Video: ${lesson.watchPercent}%`}{lesson.totalScore != null && ` · Điểm: ${lesson.totalScore}/10`}</p></summary>
                 <div className="mt-4 space-y-4 border-t border-slate-100 pt-4 text-sm">
                   <p>Nộp bài: {lesson.submittedAt ? date(lesson.submittedAt) : 'Chưa nộp'}</p>
                   {reflection && <div><h4 className="font-semibold">Nội dung bài nộp</h4><p className="mt-2 whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3">{reflection}</p></div>}
                   {links.length > 0 && <div><h4 className="font-semibold">Minh chứng</h4><ul className="mt-2 space-y-2">{links.map((link, index) => <li key={index}><a href={link} target="_blank" rel="noopener noreferrer" className="inline-block min-h-11 break-all text-emerald-800 underline">{link}</a></li>)}</ul></div>}
+                  {images.length > 0 && <div><h4 className="font-semibold">Ảnh minh chứng</h4><div className="mt-2"><SubmissionImages images={images} /></div></div>}
                   <div className="flex flex-wrap gap-2">{[{ key: 'video', label: 'Video' }, { key: 'reflection', label: 'Chia sẻ' }, { key: 'link', label: 'Minh chứng' }, { key: 'support', label: 'Hỗ trợ' }, { key: 'timing', label: 'Đúng hạn' }].map(item => typeof scores[item.key] === 'number' ? <span key={item.key} className="rounded-lg bg-slate-100 px-3 py-2 text-xs">{item.label}: {String(scores[item.key])}</span> : null)}</div>
                   {lesson.comments.length > 0 && <div><h4 className="font-semibold">Bình luận và phản hồi của giảng viên</h4><div className="mt-2 space-y-2">{lesson.comments.map(comment => <article key={comment.id} className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">{comment.author} · {date(comment.createdAt)}</p><p className="mt-1 whitespace-pre-wrap break-words">{comment.content}</p></article>)}</div></div>}
-                  {!reflection && !links.length && !lesson.comments.length && <p className="text-slate-500">Chưa có nội dung bài nộp hoặc bình luận được ghi nhận.</p>}
+                  {!reflection && !links.length && !images.length && !lesson.comments.length && <p className="text-slate-500">Chưa có nội dung bài nộp hoặc bình luận được ghi nhận.</p>}
                 </div>
               </details>
             })}
