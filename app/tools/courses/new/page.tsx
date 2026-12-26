@@ -27,6 +27,7 @@ import { AddLessonModal } from '@/components/admin/courses/AddLessonModal'
 
 import { LessonAnnouncementModal } from '@/components/admin/courses/LessonAnnouncementModal'
 import { AssignmentImagesCourseSetting } from '@/components/admin/courses/AssignmentImagesSetting'
+import { AssignmentDefaultCourseSetting, AssignmentDefaultLessonButton } from '@/components/admin/courses/AssignmentDefaultSetting'
 
 function isValidDateFormat(str: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(str)
@@ -1027,6 +1028,7 @@ function CreateCourseContent() {
                 {isEditMode && activeTab === 'lessons' && (
                     <div className="space-y-4">
                         <AssignmentImagesCourseSetting courseId={Number(courseId)} />
+                        <AssignmentDefaultCourseSetting courseId={Number(courseId)} />
                         <div className="flex flex-wrap justify-between items-center gap-2">
                             <h2 className="text-lg font-black text-gray-900 flex items-center gap-2 px-2 uppercase tracking-tight">
                                 <List className="w-5 h-5 text-indigo-500" /> Bài giảng ({lessons.length})
@@ -1074,6 +1076,7 @@ function CreateCourseContent() {
                                         <button type="button" onClick={() => setAnnouncementLesson({ id: lesson.id, title: lesson.title })} className="min-h-11 px-3 rounded-xl bg-indigo-50 text-indigo-700 flex items-center gap-2 text-xs font-semibold">
                                             <Bell className="w-4 h-4" /> Thông báo học viên
                                         </button>
+                                        <AssignmentDefaultLessonButton courseId={Number(courseId)} lessonId={lesson.id} lessonTitle={lesson.title} />
                                         <button
                                             onClick={() => setSelectedLesson(lesson)}
                                             className="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center hover:bg-gray-900 hover:text-white transition-all active:scale-90"

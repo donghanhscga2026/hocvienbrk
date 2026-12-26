@@ -8,6 +8,7 @@ import { getCurrentDeploymentBrand } from '@/lib/site-profile/deployment-runtime
 import Wi300Breadcrumb from '@/components/wi300/Wi300Breadcrumb'
 import { offeringWorkspaceHref } from '@/lib/offerings/shared'
 import { studentImageModesForCourse } from '@/lib/assignment-images/server'
+import { studentAssignmentContentsForCourse } from '@/lib/assignment-default/server'
 
 type PlaylistItem = {
   type: 'video' | 'doc'
@@ -138,13 +139,20 @@ export default async function CourseLearnPage({
     lessonIds: lessons.map(lesson => lesson.id),
   })
 
+  // Nội dung bài tập mặc định: chỉ có dữ liệu khi khóa thuộc chủ sở hữu và
+  // đang truy cập qua giautoandien; ngoài ra trả rỗng và form giữ nguyên.
+  const assignmentContents = await studentAssignmentContentsForCourse({
+    courseId: course.id,
+    lessonIds: lessons.map(lesson => lesson.id),
+  })
+
   const brand = await getCurrentDeploymentBrand()
   return (
     <div className={brand ? 'h-dvh min-h-0 overflow-hidden flex flex-col bg-brk-background' : 'h-screen h-dvh website:h-full website:min-h-0 bg-black website:bg-brk-background overflow-hidden flex flex-col'}>
       {brand && <Wi300Breadcrumb title={course.name_lop} courseSlug={course.id_khoa} learning />}
       <div className={brand ? 'min-h-0 flex-1' : 'contents'}>
       <CoursePlayer
-        course={{ id: course.id, id_khoa: course.id_khoa, name_lop: course.name_lop, type: course.type, teacherId: course.teacherId, gieoHatEnabled: course.gieoHatEnabled, lessons, assignmentImageModes }}
+        course={{ id: course.id, id_khoa: course.id_khoa, name_lop: course.name_lop, type: course.type, teacherId: course.teacherId, gieoHatEnabled: course.gieoHatEnabled, lessons, assignmentImageModes, assignmentContents }}
         enrollment={enrollment}
         session={session}
       />

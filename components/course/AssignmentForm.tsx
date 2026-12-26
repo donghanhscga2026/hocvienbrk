@@ -26,6 +26,7 @@ interface AssignmentFormProps {
     onFormDataChange?: (data: { reflection: string; links: string[]; supports: boolean[] }) => void
     courseId?: number
     imageMode?: AssignmentImageMode
+    assignmentContent?: string
 }
 
 interface ImageItem {
@@ -116,6 +117,7 @@ function AssignmentForm({
     onFormDataChange,
     courseId,
     imageMode,
+    assignmentContent,
 }: AssignmentFormProps) {
     const [loading, setLoading] = useState(false)
     const [showRules, setShowRules] = useState(false)
@@ -427,6 +429,12 @@ function AssignmentForm({
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 p-3">
+                {assignmentContent?.trim() ? (
+                    <div className="bg-orange-50 website:bg-brk-primary/10 rounded-xl border border-orange-200 website:border-brk-accent/30 px-3 py-2.5 shadow-sm">
+                        <p className="text-sm font-black text-orange-700 website:text-brk-accent">📝 Bài tập hôm nay</p>
+                        <p className="mt-1 whitespace-pre-line text-sm leading-6 text-gray-800 website:text-brk-on-surface">{assignmentContent}</p>
+                    </div>
+                ) : null}
                 <div className="bg-brk-surface rounded-xl border border-brk-outline px-3 py-2.5 shadow-sm">
                     <SectionHead num={1} label={hasYouTubeVideo ? "Mở Trí = học theo Video (2đ)" : "Mở Trí = Nội dung bài học (2đ)"} max={2} current={vidScore} />
                     <div className="h-1.5 bg-brk-background rounded-full overflow-hidden">
