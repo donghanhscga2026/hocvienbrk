@@ -3,12 +3,12 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useSession } from 'next-auth/react'
 import { usePathname, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, BookOpen, ChevronDown, ContactRound, Globe, GraduationCap, Handshake, LayoutGrid, Link2, Menu, Network, Settings, ShieldCheck, UserRound, Package, BriefcaseBusiness, FolderKanban, Building2, CalendarDays, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, BookOpen, ChevronDown, ContactRound, Globe, GraduationCap, Handshake, LayoutGrid, Link2, Menu, Network, Settings, ShieldCheck, UserRound, Package, BriefcaseBusiness, FolderKanban, Building2, CalendarDays, HardDrive, type LucideIcon } from 'lucide-react'
 import { isPageManagementRoute, managementLocation, managementNavigation } from '@/lib/wi300/management-navigation'
 import type { PersonalTool } from '@/lib/wi300/personal-space'
 import { ManagementFrameContext, ManagementToolsContext } from '@/components/layout/ManagementFrameContext'
 
-const icons: Record<string, LucideIcon> = { Package, BriefcaseBusiness, FolderKanban, Building2, CalendarDays, BookOpen, ContactRound, Globe, GraduationCap, Handshake, LayoutGrid, Link2, Network, Settings, ShieldCheck, UserRound }
+const icons: Record<string, LucideIcon> = { Package, BriefcaseBusiness, FolderKanban, Building2, CalendarDays, HardDrive, BookOpen, ContactRound, Globe, GraduationCap, Handshake, LayoutGrid, Link2, Network, Settings, ShieldCheck, UserRound }
 
 export default function Wi300ManagementFrame({ children }: { children: ReactNode }) {
   const { data: session, status } = useSession()

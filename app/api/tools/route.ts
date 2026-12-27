@@ -4,6 +4,7 @@ import { auth } from '@/auth'
 import { canCreateProfile, isProfileTool, normalizeRoles } from '@/lib/auth/roles'
 import { getCurrentDeploymentBrand } from '@/lib/site-profile/deployment-runtime'
 import { managedProjects } from '@/lib/wi300/project-service'
+import { readTeacherStorage } from '@/lib/assignment-storage/server'
 
 export async function GET() {
   try {
@@ -25,6 +26,13 @@ export async function GET() {
       url: '/tools/dev-flow', roles: ['ADMIN', 'DEVELOPER'], order: 101,
       isActive: true, createdAt: new Date(), updatedAt: new Date(),
     })
+    // Kho ảnh nộp bài cũng có sẵn trong app, không cần seed DB mới hiện menu.
+    if (!tools.some(tool => tool.slug === 'assignment-storage')) tools.push({
+      id: -5, slug: 'assignment-storage', name: 'Kho ảnh nộp bài',
+      description: 'bgTeal500|Cấu hình kho Backblaze chứa ảnh học viên nộp bài', icon: 'HardDrive',
+      url: '/tools/assignment-storage', roles: ['ADMIN', 'TEACHER'], order: 13,
+      isActive: true, createdAt: new Date(), updatedAt: new Date(),
+    })
     if (await getCurrentDeploymentBrand()) {
       const session = await auth()
       const id = session?.user?.id == null ? NaN : Number(session.user.id)
@@ -41,7 +49,17 @@ export async function GET() {
       }
     }
     const session = await auth()
-    const visibleTools = tools.filter(tool => !isProfileTool(tool) || canCreateProfile(session?.user?.role)).map(tool => ({
+    // Kho ảnh nộp bài: quản trị luôn thấy; giảng viên chỉ thấy khi quản trị
+    // đã bật tính năng kho ảnh cho họ. Học viên không bao giờ thấy mục này.
+    const viewerRole = session?.user?.role
+    let canSeeAssignmentStorage = viewerRole === 'ADMIN'
+    if (!canSeeAssignmentStorage && (viewerRole === 'TEACHER' || viewerRole === 'INSTRUCTOR')) {
+      const viewerId = session?.user?.id == null ? NaN : Number(session.user.id)
+      if (Number.isSafeInteger(viewerId) && viewerId >= 0) {
+        canSeeAssignmentStorage = (await readTeacherStorage(viewerId).catch(() => null))?.enabledByAdmin === true
+      }
+    }
+    const visibleTools = tools.filter(tool => tool.slug !== 'assignment-storage' || canSeeAssignmentStorage).filter(tool => !isProfileTool(tool) || canCreateProfile(session?.user?.role)).map(tool => ({
       ...tool,
       // Công cụ cũ đã được gộp vào tab mặc định của trang Hỗ trợ.
       url: tool.url.split(/[?#]/)[0] === '/tools/account-assistant' ? '/tools/ho-tro' : tool.url,

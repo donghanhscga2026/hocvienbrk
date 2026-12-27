@@ -10,7 +10,7 @@ export function canTeach(role?: string | null) {
 
 // Phân nhóm bằng mã ổn định; đổi tên hiển thị không làm công cụ chuyển nhóm.
 export const toolGroups = [
-  { id: 'training', label: 'Đào tạo & khóa học', description: 'Khóa học, học viên và lộ trình đào tạo.', slugs: ['courses', 'students', 'roadmap', 'my-learning'] },
+  { id: 'training', label: 'Đào tạo & khóa học', description: 'Khóa học, học viên và lộ trình đào tạo.', slugs: ['courses', 'students', 'roadmap', 'my-learning', 'assignment-storage'] },
   { id: 'marketing', label: 'Khách hàng & marketing', description: 'Chăm sóc khách hàng và tiếp thị.', slugs: ['crm', 'email-mkt'] },
   { id: 'members', label: 'Thành viên & liên kết', description: 'Affiliate và mạng lưới thành viên.', slugs: ['affiliate', 'genealogy'] },
   { id: 'payments', label: 'Thanh toán & quyền lợi', description: 'Thanh toán, ngân hàng, ví và voucher.', slugs: ['payments', 'bank-accounts', 'vouchers', 'brk', 'reserved-ids'] },
@@ -39,7 +39,7 @@ export function toolGroup(tool: PersonalTool) {
 export function toolWorkspace(tool: PersonalTool) {
   const slug = routeSlug(tool) || tool.slug || ''
   if (slug === 'wi-projects' || tool.url.startsWith('/du-an/') || slug === 'wi-teacher-profile') return 'profiles'
-  if (['courses', 'products', 'services', 'students', 'dat-lich'].includes(slug)) return 'teaching'
+  if (['courses', 'products', 'services', 'students', 'dat-lich', 'assignment-storage'].includes(slug)) return 'teaching'
   if (['wi-website', 'wi-appearance', 'posts'].includes(slug)) return 'website-admin'
   if (isContentTool(tool)) return 'business'
   if (tool.roles.length && tool.roles.every(role => ['ADMIN', 'DEVELOPER'].includes(role))) return 'admin'
