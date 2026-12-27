@@ -22,6 +22,26 @@ export interface CourseAssignmentDefault {
 export interface LessonAssignmentDefault {
     mode: LessonAssignmentMode
     content: string
+    /**
+     * Bài đang giữ nội dung mặc định cũ do giảng viên chọn "từ buổi sau
+     * mới đổi" khi sửa nội dung chung. Khác bài chỉnh riêng bằng tay: lần
+     * lưu sau chọn "đổi luôn cả buổi hôm nay" thì bài này quay về theo
+     * mặc định và nhận nội dung mới.
+     */
+    frozenFromDefault: boolean
+}
+
+/**
+ * Phạm vi áp dụng khi sửa nội dung mặc định của khóa: 'future' giữ nội
+ * dung cũ cho các buổi đã tạo, chỉ buổi tạo sau mới dùng nội dung mới;
+ * 'now' đổi luôn mọi buổi đang theo mặc định kể cả buổi hôm nay.
+ */
+export type AssignmentDefaultSaveScope = 'future' | 'now'
+
+export function isAssignmentDefaultSaveScope(
+    value: unknown,
+): value is AssignmentDefaultSaveScope {
+    return value === 'future' || value === 'now'
 }
 
 export function isLessonAssignmentMode(value: unknown): value is LessonAssignmentMode {
@@ -70,12 +90,17 @@ export function parseCourseAssignmentDefault(value: unknown): CourseAssignmentDe
  * liệu hỏng thì coi như theo mặc định của khóa.
  */
 export function parseLessonAssignmentDefault(value: unknown): LessonAssignmentDefault {
-    if (!value || typeof value !== 'object') return { mode: 'inherit', content: '' }
+    if (!value || typeof value !== 'object') {
+        return { mode: 'inherit', content: '', frozenFromDefault: false }
+    }
     const record = value as Record<string, unknown>
-    if (!isLessonAssignmentMode(record.mode)) return { mode: 'inherit', content: '' }
+    if (!isLessonAssignmentMode(record.mode)) {
+        return { mode: 'inherit', content: '', frozenFromDefault: false }
+    }
     return {
         mode: record.mode,
         content: typeof record.content === 'string' ? record.content : '',
+        frozenFromDefault: record.mode === 'custom' && record.frozenFromDefault === true,
     }
 }
 
@@ -104,4 +129,82 @@ export function countLessonsApplyingDefault(
 ): number {
     const overridden = overrideModes.filter(mode => mode !== 'inherit').length
     return Math.max(0, totalLessons - overridden)
+}
+
+/** Nội dung mặc định có thật sự đổi không, bỏ qua khoảng trắng hai đầu. */
+export function assignmentDefaultContentChanged(
+    oldContent: string,
+    newContent: string,
+): boolean {
+    return normalizeAssignmentContent(oldContent) !== normalizeAssignmentContent(newContent)
+}
+
+/**
+ * Có cần hỏi phạm vi áp dụng khi lưu không: chỉ khi nội dung thật sự đổi
+ * và đã có nội dung cũ học viên đang thấy. Lần soạn đầu tiên lưu thẳng.
+ */
+export function shouldAskAssignmentDefaultSaveScope(
+    oldContent: string,
+    newContent: string,
+): boolean {
+    return (
+        normalizeAssignmentContent(oldContent) != null &&
+        assignmentDefaultContentChanged(oldContent, newContent)
+    )
+}
+
+export interface LessonAssignmentFreezeState {
+    id: string
+    mode: LessonAssignmentMode
+    frozenFromDefault: boolean
+}
+
+/**
+ * Kế hoạch đóng băng/mở đóng băng khi lưu nội dung mặc định mới.
+ *
+ * 'future': các buổi đã tạo đang theo mặc định được đóng băng thành nội
+ * dung riêng mang nội dung cũ, để buổi hôm nay không đổi giữa chừng. Buổi
+ * tự tạo chưa tới giờ hiện bài (hiddenLessonIds) không đóng băng vì học
+ * viên chưa thấy, buổi đó nhận nội dung mới. Bài chỉnh riêng/tắt bằng tay
+ * và bài đã đóng băng từ lần trước giữ nguyên.
+ *
+ * 'now': các buổi đang đóng băng quay về theo mặc định để nhận nội dung
+ * mới cùng mọi buổi theo mặc định khác; bài chỉnh riêng bằng tay giữ
+ * nguyên.
+ *
+ * Nội dung cũ chưa bật hoặc rỗng thì học viên chưa thấy gì để giữ, không
+ * đóng băng (đóng băng thành nội dung riêng sẽ làm nội dung tự hiện dù
+ * khóa đang tắt).
+ */
+export function planAssignmentDefaultSave(params: {
+    scope: AssignmentDefaultSaveScope
+    oldCourse: CourseAssignmentDefault
+    newContent: string
+    lessons: LessonAssignmentFreezeState[]
+    hiddenLessonIds: ReadonlySet<string>
+}): { freezeLessonIds: string[]; unfreezeLessonIds: string[] } {
+    const empty = { freezeLessonIds: [], unfreezeLessonIds: [] }
+    if (!assignmentDefaultContentChanged(params.oldCourse.content, params.newContent)) {
+        return empty
+    }
+    if (params.scope === 'now') {
+        return {
+            freezeLessonIds: [],
+            unfreezeLessonIds: params.lessons
+                .filter(lesson => lesson.frozenFromDefault)
+                .map(lesson => lesson.id),
+        }
+    }
+    if (!params.oldCourse.enabled || !normalizeAssignmentContent(params.oldCourse.content)) {
+        return empty
+    }
+    return {
+        freezeLessonIds: params.lessons
+            .filter(
+                lesson =>
+                    lesson.mode === 'inherit' && !params.hiddenLessonIds.has(lesson.id),
+            )
+            .map(lesson => lesson.id),
+        unfreezeLessonIds: [],
+    }
 }
