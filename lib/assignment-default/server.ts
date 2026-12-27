@@ -5,10 +5,18 @@ import {
     isOnAssignmentImageHost,
 } from '@/lib/assignment-images/server'
 import {
+    isAutoLessonRevealed,
+    parseAutoLessonSettings,
+} from '@/lib/auto-lesson/shared'
+import {
+    assignmentDefaultContentChanged,
     countLessonsApplyingDefault,
+    normalizeAssignmentContent,
     parseCourseAssignmentDefault,
     parseLessonAssignmentDefault,
+    planAssignmentDefaultSave,
     resolveEffectiveAssignmentContent,
+    type AssignmentDefaultSaveScope,
     type CourseAssignmentDefault,
     type LessonAssignmentDefault,
     type LessonAssignmentMode,
@@ -85,6 +93,123 @@ export async function courseAssignmentDefaultOverview(courseId: number): Promise
         ),
         lessonModes,
     }
+}
+
+/**
+ * Các bài tự tạo học viên chưa được thấy (chưa tới giờ hiện bài). Đọc dấu
+ * mốc trực tiếp thay vì gọi hiddenAutoLessonIdsForStudent để tránh vòng
+ * import máy chủ: auto-lesson/server đã import assignment-prepared/server,
+ * file đó lại import file này.
+ */
+async function hiddenAutoLessonIds(courseId: number, now: Date): Promise<Set<string>> {
+    const prefix = `auto-lesson:created:${courseId}:`
+    const [markers, settingsRow] = await Promise.all([
+        prisma.systemConfig.findMany({
+            where: { key: { startsWith: prefix } },
+            select: { key: true, value: true },
+        }),
+        prisma.systemConfig.findUnique({
+            where: { key: `auto-lesson:course:${courseId}` },
+            select: { value: true },
+        }),
+    ])
+    if (markers.length === 0) return new Set()
+    const settings = parseAutoLessonSettings(settingsRow?.value)
+    const hidden = new Set<string>()
+    for (const row of markers) {
+        const value = row.value as { lessonId?: unknown } | null
+        if (!value || typeof value.lessonId !== 'string') continue
+        const date = row.key.slice(prefix.length)
+        if (!isAutoLessonRevealed(date, settings.revealTime, now)) {
+            hidden.add(value.lessonId)
+        }
+    }
+    return hidden
+}
+
+/**
+ * Lưu cài đặt nội dung mặc định tầng khóa kèm phạm vi áp dụng. 'future'
+ * đóng băng các buổi đã tạo đang theo mặc định thành nội dung riêng mang
+ * nội dung cũ (đánh dấu frozenFromDefault), buổi tự tạo chưa tới giờ hiện
+ * bài và buổi tạo sau đó dùng nội dung mới. 'now' mở đóng băng để mọi buổi
+ * theo mặc định nhận nội dung mới ngay. Bài đã nộp không bị đụng tới vì
+ * nội dung bài tập chỉ là phần hiển thị phía trên form.
+ */
+export async function saveCourseAssignmentDefault(params: {
+    courseId: number
+    enabled: boolean
+    content: string
+    scope: AssignmentDefaultSaveScope
+    now?: Date
+}): Promise<{ totalLessons: number; applyingLessons: number }> {
+    const oldCourse = await readCourseAssignmentDefault(params.courseId)
+    const changed = assignmentDefaultContentChanged(oldCourse.content, params.content)
+    const lessons = changed
+        ? await prisma.lesson.findMany({
+            where: { courseId: params.courseId },
+            select: { id: true },
+        })
+        : []
+    const rows = lessons.length
+        ? await prisma.systemConfig.findMany({
+            where: { key: { in: lessons.map(lesson => lessonAssignmentDefaultKey(lesson.id)) } },
+            select: { key: true, value: true },
+        })
+        : []
+    const prefix = 'assignment-default:lesson:'
+    const overrides = new Map(
+        rows.map(row => [row.key.slice(prefix.length), parseLessonAssignmentDefault(row.value)]),
+    )
+    const hiddenLessonIds =
+        changed && params.scope === 'future'
+            ? await hiddenAutoLessonIds(params.courseId, params.now ?? new Date())
+            : new Set<string>()
+    const plan = planAssignmentDefaultSave({
+        scope: params.scope,
+        oldCourse,
+        newContent: params.content,
+        lessons: lessons.map(lesson => {
+            const override = overrides.get(lesson.id)
+            return {
+                id: lesson.id,
+                mode: override?.mode ?? 'inherit',
+                frozenFromDefault: override?.frozenFromDefault ?? false,
+            }
+        }),
+        hiddenLessonIds,
+    })
+    const oldContent = normalizeAssignmentContent(oldCourse.content) ?? ''
+    const key = courseAssignmentDefaultKey(params.courseId)
+    await prisma.$transaction([
+        prisma.systemConfig.upsert({
+            where: { key },
+            create: { key, value: { enabled: params.enabled, content: params.content } },
+            update: { value: { enabled: params.enabled, content: params.content } },
+        }),
+        ...plan.freezeLessonIds.map(lessonId =>
+            prisma.systemConfig.upsert({
+                where: { key: lessonAssignmentDefaultKey(lessonId) },
+                create: {
+                    key: lessonAssignmentDefaultKey(lessonId),
+                    value: { mode: 'custom', content: oldContent, frozenFromDefault: true },
+                },
+                update: {
+                    value: { mode: 'custom', content: oldContent, frozenFromDefault: true },
+                },
+            }),
+        ),
+        ...(plan.unfreezeLessonIds.length
+            ? [
+                prisma.systemConfig.deleteMany({
+                    where: {
+                        key: { in: plan.unfreezeLessonIds.map(lessonAssignmentDefaultKey) },
+                    },
+                }),
+            ]
+            : []),
+    ])
+    const overview = await courseAssignmentDefaultOverview(params.courseId)
+    return { totalLessons: overview.totalLessons, applyingLessons: overview.applyingLessons }
 }
 
 /**

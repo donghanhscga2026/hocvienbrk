@@ -3,13 +3,14 @@ import prisma from '@/lib/prisma'
 import { canManageCourse, getCourseAuthContext } from '@/lib/course/permissions'
 import { isAssignmentImagesOwnerCourse } from '@/lib/assignment-images/server'
 import {
-    courseAssignmentDefaultKey,
     courseAssignmentDefaultOverview,
     lessonAssignmentDefaultKey,
     readCourseAssignmentDefault,
     readLessonAssignmentDefault,
+    saveCourseAssignmentDefault,
 } from '@/lib/assignment-default/server'
 import {
+    isAssignmentDefaultSaveScope,
     isLessonAssignmentMode,
     normalizeAssignmentContent,
     validateAssignmentContent,
@@ -79,6 +80,7 @@ export async function GET(request: NextRequest) {
                 visible: true,
                 mode: lesson.mode,
                 content: lesson.content,
+                frozenFromDefault: lesson.frozenFromDefault,
                 courseEnabled: course.enabled,
                 courseContent: course.content,
             })
@@ -175,17 +177,22 @@ export async function POST(request: NextRequest) {
         if (!validated.ok) {
             return NextResponse.json({ error: validated.error }, { status: 400 })
         }
+        if (body?.scope != null && !isAssignmentDefaultSaveScope(body.scope)) {
+            return NextResponse.json({ error: 'Cài đặt không hợp lệ' }, { status: 400 })
+        }
         const access = await requireManageOwnerCourse(courseId)
         if (access.error) {
             return NextResponse.json({ error: access.error }, { status: access.status })
         }
-        const key = courseAssignmentDefaultKey(courseId)
-        await prisma.systemConfig.upsert({
-            where: { key },
-            create: { key, value: { enabled: body.enabled, content: validated.content } },
-            update: { value: { enabled: body.enabled, content: validated.content } },
+        // Không gửi phạm vi (bật/tắt công tắc, nội dung không đổi) thì giữ
+        // nội dung cũ cho buổi đã tạo; giao diện luôn hỏi khi sửa nội dung.
+        const overview = await saveCourseAssignmentDefault({
+            courseId,
+            enabled: body.enabled,
+            content: validated.content,
+            scope: isAssignmentDefaultSaveScope(body?.scope) ? body.scope : 'future',
         })
-        return NextResponse.json({ success: true })
+        return NextResponse.json({ success: true, ...overview })
     } catch (error: any) {
         return NextResponse.json({ error: error.message }, { status: 500 })
     }

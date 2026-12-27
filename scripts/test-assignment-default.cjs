@@ -18,15 +18,31 @@ assert.deepEqual(
 )
 
 // Đọc cài đặt tầng bài: không có bản ghi hoặc mode lạ thì theo mặc định
-assert.deepEqual(shared.parseLessonAssignmentDefault(null), { mode: 'inherit', content: '' })
-assert.deepEqual(shared.parseLessonAssignmentDefault({ mode: 'lạ' }), { mode: 'inherit', content: '' })
+assert.deepEqual(shared.parseLessonAssignmentDefault(null), {
+    mode: 'inherit', content: '', frozenFromDefault: false,
+})
+assert.deepEqual(shared.parseLessonAssignmentDefault({ mode: 'lạ' }), {
+    mode: 'inherit', content: '', frozenFromDefault: false,
+})
 assert.deepEqual(
     shared.parseLessonAssignmentDefault({ mode: 'custom', content: 'Bài riêng' }),
-    { mode: 'custom', content: 'Bài riêng' },
+    { mode: 'custom', content: 'Bài riêng', frozenFromDefault: false },
 )
 assert.deepEqual(
     shared.parseLessonAssignmentDefault({ mode: 'none', content: 'thừa' }),
-    { mode: 'none', content: 'thừa' },
+    { mode: 'none', content: 'thừa', frozenFromDefault: false },
+)
+// Dấu đóng băng chỉ có nghĩa với bài nội dung riêng
+assert.deepEqual(
+    shared.parseLessonAssignmentDefault({
+        mode: 'custom', content: 'Nội dung cũ', frozenFromDefault: true,
+    }),
+    { mode: 'custom', content: 'Nội dung cũ', frozenFromDefault: true },
+)
+assert.equal(
+    shared.parseLessonAssignmentDefault({ mode: 'inherit', frozenFromDefault: true })
+        .frozenFromDefault,
+    false,
 )
 assert.equal(shared.isLessonAssignmentMode('inherit'), true)
 assert.equal(shared.isLessonAssignmentMode('custom'), true)
@@ -96,5 +112,94 @@ assert.equal(shared.countLessonsApplyingDefault(30, ['custom', 'none']), 28)
 assert.equal(shared.countLessonsApplyingDefault(30, ['inherit', 'custom']), 29)
 assert.equal(shared.countLessonsApplyingDefault(0, []), 0)
 assert.equal(shared.countLessonsApplyingDefault(2, ['custom', 'none', 'custom']), 0)
+
+// Phạm vi áp dụng khi sửa nội dung mặc định
+assert.equal(shared.isAssignmentDefaultSaveScope('future'), true)
+assert.equal(shared.isAssignmentDefaultSaveScope('now'), true)
+assert.equal(shared.isAssignmentDefaultSaveScope('later'), false)
+assert.equal(shared.assignmentDefaultContentChanged('Bài cũ', 'Bài mới'), true)
+assert.equal(shared.assignmentDefaultContentChanged('  Bài cũ  ', 'Bài cũ'), false)
+assert.equal(shared.assignmentDefaultContentChanged('', '  '), false)
+// Chỉ hỏi khi đã có nội dung cũ và nội dung thật sự đổi; lần đầu lưu thẳng
+assert.equal(shared.shouldAskAssignmentDefaultSaveScope('', 'Bài đầu tiên'), false)
+assert.equal(shared.shouldAskAssignmentDefaultSaveScope('Bài cũ', 'Bài cũ'), false)
+assert.equal(shared.shouldAskAssignmentDefaultSaveScope('Bài cũ', 'Bài mới'), true)
+assert.equal(shared.shouldAskAssignmentDefaultSaveScope('Bài cũ', ''), true)
+
+const freezeLessons = [
+    { id: 'buoi-cu', mode: 'inherit', frozenFromDefault: false },
+    { id: 'buoi-hom-nay', mode: 'inherit', frozenFromDefault: false },
+    { id: 'buoi-mai-chua-hien', mode: 'inherit', frozenFromDefault: false },
+    { id: 'buoi-rieng', mode: 'custom', frozenFromDefault: false },
+    { id: 'buoi-tat', mode: 'none', frozenFromDefault: false },
+    { id: 'buoi-da-dong-bang', mode: 'custom', frozenFromDefault: true },
+]
+// Từ buổi sau mới đổi: đóng băng buổi đã tạo theo mặc định, trừ buổi tự
+// tạo chưa tới giờ hiện bài; bài riêng/tắt/đã đóng băng giữ nguyên
+assert.deepEqual(
+    shared.planAssignmentDefaultSave({
+        scope: 'future',
+        oldCourse: { enabled: true, content: 'Bài cũ' },
+        newContent: 'Bài mới',
+        lessons: freezeLessons,
+        hiddenLessonIds: new Set(['buoi-mai-chua-hien']),
+    }),
+    { freezeLessonIds: ['buoi-cu', 'buoi-hom-nay'], unfreezeLessonIds: [] },
+)
+// Đổi luôn cả buổi hôm nay: mở đóng băng, bài riêng bằng tay giữ nguyên
+assert.deepEqual(
+    shared.planAssignmentDefaultSave({
+        scope: 'now',
+        oldCourse: { enabled: true, content: 'Bài cũ' },
+        newContent: 'Bài mới',
+        lessons: freezeLessons,
+        hiddenLessonIds: new Set(),
+    }),
+    { freezeLessonIds: [], unfreezeLessonIds: ['buoi-da-dong-bang'] },
+)
+// Nội dung không đổi thì không đụng buổi nào, kể cả bật/tắt công tắc
+assert.deepEqual(
+    shared.planAssignmentDefaultSave({
+        scope: 'future',
+        oldCourse: { enabled: true, content: 'Bài cũ' },
+        newContent: '  Bài cũ  ',
+        lessons: freezeLessons,
+        hiddenLessonIds: new Set(),
+    }),
+    { freezeLessonIds: [], unfreezeLessonIds: [] },
+)
+// Nội dung cũ đang tắt hoặc rỗng: học viên chưa thấy gì, không đóng băng
+// (đóng băng sẽ làm nội dung tự hiện dù khóa đang tắt)
+assert.deepEqual(
+    shared.planAssignmentDefaultSave({
+        scope: 'future',
+        oldCourse: { enabled: false, content: 'Bài cũ' },
+        newContent: 'Bài mới',
+        lessons: freezeLessons,
+        hiddenLessonIds: new Set(),
+    }),
+    { freezeLessonIds: [], unfreezeLessonIds: [] },
+)
+assert.deepEqual(
+    shared.planAssignmentDefaultSave({
+        scope: 'future',
+        oldCourse: { enabled: true, content: '' },
+        newContent: 'Bài đầu tiên',
+        lessons: freezeLessons,
+        hiddenLessonIds: new Set(),
+    }),
+    { freezeLessonIds: [], unfreezeLessonIds: [] },
+)
+// Xóa trắng nội dung theo kiểu từ buổi sau: buổi đã tạo vẫn giữ bài cũ
+assert.deepEqual(
+    shared.planAssignmentDefaultSave({
+        scope: 'future',
+        oldCourse: { enabled: true, content: 'Bài cũ' },
+        newContent: '',
+        lessons: freezeLessons,
+        hiddenLessonIds: new Set(['buoi-mai-chua-hien']),
+    }).freezeLessonIds,
+    ['buoi-cu', 'buoi-hom-nay'],
+)
 
 console.log('test-assignment-default: đạt')
