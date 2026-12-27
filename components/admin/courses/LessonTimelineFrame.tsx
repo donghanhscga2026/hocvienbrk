@@ -108,14 +108,14 @@ const IMAGE_LABELS = {
 } as const
 
 const inputClass =
-    'min-h-9 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-indigo-300 disabled:opacity-60'
-const labelClass = 'block text-xs font-semibold text-gray-600'
+    'min-h-10 w-full rounded-xl border border-gray-200 bg-white px-3 text-[15px] text-gray-800 outline-none focus:border-indigo-300 disabled:opacity-60'
+const labelClass = 'block text-[13px] font-semibold text-gray-600'
 const smallButtonClass =
-    'flex min-h-8 items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:opacity-60'
+    'flex min-h-9 items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-3 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:opacity-60'
 const primaryButtonClass =
-    'min-h-9 rounded-full bg-indigo-600 px-4 text-[13px] font-bold text-white transition-colors hover:bg-indigo-700 disabled:opacity-60'
+    'min-h-10 rounded-full bg-indigo-600 px-4 text-sm font-bold text-white transition-colors hover:bg-indigo-700 disabled:opacity-60'
 const chipClass =
-    'rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-semibold text-gray-600'
+    'rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-[13px] font-semibold text-gray-600'
 
 export function LessonTimelineFrame({ courseId }: { courseId: number }) {
     const [loading, setLoading] = useState(true)
@@ -135,6 +135,12 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
     const [showStudentPreview, setShowStudentPreview] = useState(false)
     const [showQueue, setShowQueue] = useState(false)
     const [showAllSessions, setShowAllSessions] = useState(false)
+    // Mục cài đặt đã gắn một lần thì giữ nguyên (ẩn bằng CSS) để bấm
+    // mở lại hiện ngay, không tải lại dữ liệu của thẻ con.
+    const [mountedSettings, setMountedSettings] =
+        useState<Record<'auto' | 'default' | 'images', boolean>>({
+            auto: false, default: false, images: false,
+        })
 
     const reload = useCallback(async () => {
         try {
@@ -149,6 +155,17 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
     }, [courseId])
 
     useEffect(() => { void reload() }, [reload])
+
+    // Tải ngầm ba mục cài đặt chung ngay sau khi khung hiện, để lần
+    // bấm đầu tiên cũng mở tức thì thay vì chờ thẻ con tải dữ liệu.
+    const frameVisible = Boolean(data)
+    useEffect(() => {
+        if (!frameVisible) return
+        const timer = setTimeout(() => {
+            setMountedSettings({ auto: true, default: true, images: true })
+        }, 350)
+        return () => clearTimeout(timer)
+    }, [frameVisible])
 
     const queueEditorOpen = addingQueue || editingQueueId !== null
     const modalOpen = editorDate !== null || queueEditorOpen
@@ -460,9 +477,9 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
             : `Tự tạo bài: ${data.auto.createTime} → hiện ${data.auto.revealTime}`
 
     return (
-        <section className="rounded-2xl border border-brk-outline bg-white px-3 py-2.5">
+        <section className="rounded-2xl border border-brk-outline bg-white px-3.5 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-[15px] font-bold text-gray-900">
+                <h2 className="flex items-center gap-2 text-[17px] font-bold text-gray-900">
                     <CalendarRange className="h-5 w-5 text-indigo-500" /> Lịch buổi học sắp tới
                     {saving && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
                 </h2>
@@ -475,7 +492,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                 </button>
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                <span className="text-[11px] font-bold text-gray-400">Cài đặt chung:</span>
+                <span className="text-[12.5px] font-bold text-gray-400">Cài đặt chung:</span>
                 {([
                     { key: 'auto', label: autoChip },
                     {
@@ -489,8 +506,11 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                         type="button"
                         aria-expanded={openSetting === item.key}
                         onClick={() => {
-                            if (openSetting !== null) void reload()
+                            setMountedSettings(prev => ({ ...prev, [item.key]: true }))
                             setOpenSetting(openSetting === item.key ? null : item.key)
+                            // Tải lại ngầm để nhãn tóm tắt khớp thay đổi vừa
+                            // sửa trong mục đang đóng; không chặn thao tác mở.
+                            if (openSetting !== null) void reload()
                         }}
                         className={`${chipClass} transition-colors hover:bg-indigo-50 ${openSetting === item.key
                             ? 'border-indigo-300 bg-indigo-50 font-bold text-indigo-700'
@@ -505,16 +525,28 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                 </span>
             </div>
             {error && !modalOpen && (
-                <p className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                <p className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700">
                     {error}
                 </p>
             )}
 
-            {openSetting !== null && (
-                <div className="mt-2">
-                    {openSetting === 'auto' && <AutoLessonCourseSetting courseId={courseId} />}
-                    {openSetting === 'default' && <AssignmentDefaultCourseSetting courseId={courseId} />}
-                    {openSetting === 'images' && <AssignmentImagesCourseSetting courseId={courseId} />}
+            {(mountedSettings.auto || mountedSettings.default || mountedSettings.images) && (
+                <div className={openSetting !== null ? 'mt-2' : 'hidden'}>
+                    {mountedSettings.auto && (
+                        <div className={openSetting === 'auto' ? '' : 'hidden'}>
+                            <AutoLessonCourseSetting courseId={courseId} />
+                        </div>
+                    )}
+                    {mountedSettings.default && (
+                        <div className={openSetting === 'default' ? '' : 'hidden'}>
+                            <AssignmentDefaultCourseSetting courseId={courseId} />
+                        </div>
+                    )}
+                    {mountedSettings.images && (
+                        <div className={openSetting === 'images' ? '' : 'hidden'}>
+                            <AssignmentImagesCourseSetting courseId={courseId} />
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -522,7 +554,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
             <div className="mt-2.5 border-t border-gray-100 pt-2">
                 {prepared.queue.length === 0 && !showQueue ? (
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <h3 className="text-[13px] font-bold text-gray-800">
+                        <h3 className="text-[15px] font-bold text-gray-800">
                             Hàng đợi soạn trước:
                             <span className="ml-1.5 font-medium text-gray-500">chưa có bài</span>
                         </h3>
@@ -542,7 +574,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                 ) : (
                 <>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                    <h3 className="text-[13px] font-bold text-gray-800">
+                    <h3 className="text-[15px] font-bold text-gray-800">
                         Hàng đợi soạn trước ({prepared.queue.length} bài)
                         <span className="ml-1.5 font-medium text-gray-500">{firstQueueLabel}</span>
                     </h3>
@@ -563,7 +595,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                                 aria-checked={prepared.queueMode === option.value}
                                 disabled={saving}
                                 onClick={() => persistPrepared({ ...prepared, queueMode: option.value })}
-                                className={`min-h-7 rounded-full px-2.5 text-xs transition-colors disabled:opacity-60 ${prepared.queueMode === option.value
+                                className={`min-h-8 rounded-full px-3 text-sm transition-colors disabled:opacity-60 ${prepared.queueMode === option.value
                                     ? 'bg-indigo-600 font-bold text-white shadow-sm'
                                     : 'font-medium text-gray-500 hover:text-gray-800'
                                     }`}
@@ -594,7 +626,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                     </button>
                 </div>
                 {shouldRemindQueueLow(prepared.queue.length) && (
-                    <p className="mt-1 text-xs font-medium text-amber-700">
+                    <p className="mt-1 text-[13px] font-medium text-amber-700">
                         {prepared.queue.length === 0
                             ? 'Hàng đợi đã hết, các buổi tự tạo sẽ dùng nội dung bài tập mặc định của khóa.'
                             : `Hàng đợi còn ${prepared.queue.length} bài, cô soạn thêm để lộ trình không đứt quãng nhé.`}
@@ -602,13 +634,13 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                 )}
                 {showQueue && (
                     <>
-                        <p className="mt-1 text-xs text-gray-500">
+                        <p className="mt-1 text-[13px] text-gray-500">
                             {prepared.queueMode === 'consume'
                                 ? 'Tiêu hao: ngày có bài gắn riêng vẫn tiêu hao bài đầu hàng đợi (mặc định).'
                                 : 'Giữ lại: ngày có bài gắn riêng không lấy lượt của hàng đợi.'}
                         </p>
                         {prepared.queue.length === 0 && (
-                            <p className="mt-1 text-xs text-gray-500">
+                            <p className="mt-1 text-[13px] text-gray-500">
                                 Chưa có bài nào trong hàng đợi. Bấm Thêm bài để soạn trước.
                             </p>
                         )}
@@ -625,7 +657,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                                         key={entry.id}
                                         className="flex items-center gap-2 rounded-lg border border-gray-100 bg-gray-50/60 px-2.5 py-1.5"
                                     >
-                                        <span className="min-w-0 flex-1 truncate text-[13px] text-gray-700">
+                                        <span className="min-w-0 flex-1 truncate text-[15px] text-gray-700">
                                             <span className="font-semibold text-gray-800">
                                                 Bài {index + 1}{entry.title ? `: ${entry.title}` : ''}
                                             </span>
@@ -633,7 +665,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                                                 {[entry.videoUrl ? ' · Có video' : '', entry.lessonContent ? ' · Có nội dung bài giảng' : '', entry.content ? ` · ${entry.content}` : ''].join('')}
                                             </span>
                                         </span>
-                                        <span className="hidden shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-700 sm:inline-block">
+                                        <span className="hidden shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 text-[12.5px] font-bold text-indigo-700 sm:inline-block">
                                             {projectionLabel}
                                         </span>
                                         <span className="flex shrink-0 gap-1">
@@ -698,7 +730,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
             {/* Dòng thời gian buổi sắp tới: mỗi buổi một hàng gọn, bấm để mở hộp sửa */}
             <div className="mt-2.5 border-t border-gray-100 pt-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-[13px] font-bold text-gray-800">
+                    <h3 className="text-[15px] font-bold text-gray-800">
                         Các buổi sắp tới
                         <span className="ml-1.5 font-medium text-gray-500">
                             hiện {visibleSessions.length}/{projection.sessions.length} buổi
@@ -718,18 +750,18 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                     )}
                 </div>
                 {!data.auto.enabled && (
-                    <p className="mt-1 text-xs leading-5 text-gray-500">
+                    <p className="mt-1 text-[13px] leading-5 text-gray-500">
                         Lịch tự tạo bài đang tắt nên chỉ hiện buổi đã tạo và ngày đã gắn bài riêng.
                         Bật lịch trong Cài đặt chung để thấy các buổi tự sinh tiếp theo.
                     </p>
                 )}
                 {data.auto.enabled && data.auto.paused && (
-                    <p className="mt-1 text-xs leading-5 text-gray-500">
+                    <p className="mt-1 text-[13px] leading-5 text-gray-500">
                         Lịch tự tạo bài đang tạm dừng, hàng đợi nằm chờ và không bị tiêu hao.
                     </p>
                 )}
                 {projection.sessions.length === 0 && (
-                    <p className="mt-1 text-xs leading-5 text-gray-500">
+                    <p className="mt-1 text-[13px] leading-5 text-gray-500">
                         Chưa có buổi nào sắp tới trong lịch hiện tại.
                     </p>
                 )}
@@ -742,27 +774,27 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                                 title={`${formatDateLabel(session.date)} · ${session.title} · ${SOURCE_LABELS[session.assignmentSource]}${session.assignmentExcerpt ? ` · ${session.assignmentExcerpt}` : ''}`}
                                 className="flex w-full items-center gap-2 rounded-lg border border-gray-100 bg-gray-50/60 px-2.5 py-1.5 text-left transition-colors hover:bg-indigo-50/60"
                             >
-                                <span className="w-[104px] shrink-0 text-xs font-bold text-gray-800 sm:w-[118px]">
+                                <span className="w-[112px] shrink-0 text-sm font-bold text-gray-800 sm:w-[126px]">
                                     {formatDateLabel(session.date)}
                                 </span>
-                                <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-gray-700">
+                                <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-gray-700">
                                     {session.title}
                                 </span>
                                 {session.preparedLesson && (
-                                    <span className="hidden shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-700 md:inline-block">
+                                    <span className="hidden shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 text-[12.5px] font-bold text-indigo-700 md:inline-block">
                                         Đã soạn
                                     </span>
                                 )}
                                 <span
                                     title={SOURCE_LABELS[session.assignmentSource]}
-                                    className="hidden shrink-0 rounded-full bg-gray-200/70 px-2 py-0.5 text-[11px] font-semibold text-gray-600 sm:inline-block"
+                                    className="hidden shrink-0 rounded-full bg-gray-200/70 px-2 py-0.5 text-[12.5px] font-semibold text-gray-600 sm:inline-block"
                                 >
                                     {SOURCE_SHORT_LABELS[session.assignmentSource]}
                                 </span>
                                 {session.consumedQueueEntryId && (
                                     <span
                                         title="Tiêu hao một bài hàng đợi"
-                                        className="hidden shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 lg:inline-block"
+                                        className="hidden shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[12.5px] font-bold text-amber-800 lg:inline-block"
                                     >
                                         Tiêu hao hàng đợi
                                     </span>
@@ -772,12 +804,12 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                                 )}
                                 <span
                                     title={IMAGE_LABELS[data.imageMode]}
-                                    className="hidden shrink-0 items-center gap-1 text-[11px] font-medium text-gray-500 lg:flex"
+                                    className="hidden shrink-0 items-center gap-1 text-[12.5px] font-medium text-gray-500 lg:flex"
                                 >
                                     <ImageIcon className="h-3.5 w-3.5" />
                                     {IMAGE_LABELS[data.imageMode].replace('Ảnh: ', '')}
                                 </span>
-                                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${session.state === 'created'
+                                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[12.5px] font-bold ${session.state === 'created'
                                     ? 'bg-green-100 text-green-800'
                                     : session.state === 'hidden'
                                         ? 'bg-amber-100 text-amber-800'
@@ -810,11 +842,11 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                         onClick={event => event.stopPropagation()}
                     >
                         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
-                            <h3 className="text-sm font-bold text-gray-800">
+                            <h3 className="text-base font-bold text-gray-800">
                                 {editorSession?.lessonId ? 'Sửa buổi' : 'Soạn trước buổi'}{' '}
                                 {formatDateLabel(editorDate)}
                                 {editorLesson && (
-                                    <span className="ml-2 text-xs font-medium text-gray-400">
+                                    <span className="ml-2 text-[13px] font-medium text-gray-400">
                                         Bài giảng #{editorLesson.order} trong danh sách bên dưới
                                     </span>
                                 )}
@@ -831,12 +863,12 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                         </div>
                         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
                             {error && (
-                                <p className="mb-2 rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                                <p className="mb-2 rounded-xl bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700">
                                     {error}
                                 </p>
                             )}
                             {!editorSession?.lessonId && (
-                                <p className="mb-2 text-xs leading-5 text-gray-500">
+                                <p className="mb-2 text-[13px] leading-5 text-gray-500">
                                     Điền mục nào cũng được, để trống mục nào hệ thống tự lo mục đó:
                                     tiêu đề tự sinh theo ngày, bài tập lấy từ hàng đợi hoặc mặc định.
                                     Lưu ở đây là gắn bài riêng cho đúng ngày này.
@@ -898,7 +930,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                                         {editorDraft.title.trim() || editorSession?.title || 'Buổi học'}
                                     </p>
                                     {editorDraft.videoUrl.trim() && (
-                                        <p className="mt-1 break-all text-xs text-indigo-600">
+                                        <p className="mt-1 break-all text-[13px] text-indigo-600">
                                             Video: {editorDraft.videoUrl.trim()}
                                         </p>
                                     )}
@@ -907,7 +939,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                                             {editorDraft.lessonContent.trim()}
                                         </p>
                                     )}
-                                    <p className="mt-3 text-xs font-bold text-gray-500">
+                                    <p className="mt-3 text-[13px] font-bold text-gray-500">
                                         Bài tập hôm nay
                                     </p>
                                     <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-gray-700">
@@ -916,7 +948,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                                                 ? data.courseDefault.content
                                                 : 'Buổi này không hiện khối bài tập.')}
                                     </p>
-                                    <p className="mt-2 text-xs text-gray-500">
+                                    <p className="mt-2 text-[13px] text-gray-500">
                                         {IMAGE_LABELS[editorSession?.lessonId && editorImageMode !== 'inherit'
                                             ? editorImageMode
                                             : data.imageMode]}
@@ -987,7 +1019,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                         onClick={event => event.stopPropagation()}
                     >
                         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
-                            <h3 className="text-sm font-bold text-gray-800">
+                            <h3 className="text-base font-bold text-gray-800">
                                 {editingQueueId ? 'Sửa bài trong hàng đợi' : 'Thêm bài vào hàng đợi'}
                             </h3>
                             <button
@@ -1005,7 +1037,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                         </div>
                         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
                             {error && (
-                                <p className="mb-2 rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                                <p className="mb-2 rounded-xl bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700">
                                     {error}
                                 </p>
                             )}
