@@ -77,7 +77,7 @@ function SegmentedControl<T extends string>({
                     aria-checked={value === option.value}
                     disabled={disabled}
                     onClick={() => onChange(option.value)}
-                    className={`min-h-9 rounded-full px-3.5 text-[13px] transition-colors disabled:opacity-60 ${value === option.value
+                    className={`min-h-9 rounded-full px-3.5 text-sm transition-colors disabled:opacity-60 ${value === option.value
                         ? 'bg-indigo-600 font-bold text-white shadow-sm'
                         : 'font-medium text-gray-500 hover:text-gray-800'
                         }`}
@@ -89,15 +89,28 @@ function SegmentedControl<T extends string>({
     )
 }
 
-export function AssignmentImagesCourseSetting({ courseId }: { courseId: number }) {
-    const [loading, setLoading] = useState(true)
-    const [visible, setVisible] = useState(false)
-    const [storageConfigured, setStorageConfigured] = useState(false)
-    const [mode, setMode] = useState<AssignmentImageMode>('off')
+export function AssignmentImagesCourseSetting({
+    courseId,
+    initial,
+    onSaved,
+}: {
+    courseId: number
+    // Dữ liệu lấy sẵn một lần cùng khung dòng thời gian: có initial thì
+    // không tự tải nữa, bấm mở mục là hiện ngay.
+    initial?: { mode: AssignmentImageMode; storageConfigured: boolean }
+    onSaved?: (mode: AssignmentImageMode) => void
+}) {
+    const [loading, setLoading] = useState(!initial)
+    const [visible, setVisible] = useState(Boolean(initial))
+    const [storageConfigured, setStorageConfigured] = useState(
+        initial?.storageConfigured ?? false,
+    )
+    const [mode, setMode] = useState<AssignmentImageMode>(initial?.mode ?? 'off')
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
 
     useEffect(() => {
+        if (initial) return
         let cancelled = false
         fetchSetting(`courseId=${courseId}`).then(setting => {
             if (cancelled) return
@@ -123,13 +136,15 @@ export function AssignmentImagesCourseSetting({ courseId }: { courseId: number }
         if (!res.ok) {
             setMode(previous)
             setError(res.error || 'Không lưu được cài đặt, vui lòng thử lại.')
+        } else {
+            onSaved?.(next)
         }
     }
 
     return (
         <section className="rounded-2xl border border-brk-outline bg-white px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-[15px] font-bold text-gray-900">
+                <h2 className="flex items-center gap-2 text-base font-bold text-gray-900">
                     <ImagePlus className="h-5 w-5 text-indigo-500" /> Ảnh minh chứng khi nộp bài
                     {saving && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
                 </h2>
@@ -141,12 +156,12 @@ export function AssignmentImagesCourseSetting({ courseId }: { courseId: number }
                     ariaLabel="Cài đặt ảnh minh chứng cho cả khóa"
                 />
             </div>
-            <p className="mt-1.5 text-xs leading-5 text-gray-500">
+            <p className="mt-1.5 text-sm leading-5 text-gray-500">
                 {ModeHint(mode)}. Từng bài đặt riêng trong hộp sửa bài, cài đặt của bài thắng cài đặt của khóa.
                 Học viên chỉ thấy mục up ảnh khi học trên giautoandien.io.vn, mỗi bài nộp tối đa 5 ảnh, ảnh không tính điểm.
             </p>
             {!storageConfigured && (
-                <p className="mt-1 text-xs font-semibold text-red-500">
+                <p className="mt-1 text-sm font-semibold text-red-500">
                     Chưa cấu hình kho lưu trữ ảnh nên học viên chưa thấy mục up ảnh.
                     Cài đặt vẫn lưu được và sẽ có hiệu lực khi kho được cấu hình.{' '}
                     <a href="/tools/assignment-storage" className="underline">
@@ -154,7 +169,7 @@ export function AssignmentImagesCourseSetting({ courseId }: { courseId: number }
                     </a>
                 </p>
             )}
-            {error && <p className="mt-1 text-xs font-bold text-red-500">{error}</p>}
+            {error && <p className="mt-1 text-sm font-bold text-red-500">{error}</p>}
         </section>
     )
 }
@@ -219,18 +234,18 @@ export function AssignmentImagesLessonSetting({ lessonId }: { lessonId: string }
                     ariaLabel="Cài đặt ảnh minh chứng cho bài học này"
                 />
             </div>
-            <p className="mt-1.5 text-[11px] leading-4 text-indigo-500">
+            <p className="mt-1.5 text-[12.5px] leading-4 text-indigo-500">
                 {lessonMode == null
                     ? `Đang theo khóa học: ${ModeLabel(courseMode).toLowerCase()}. `
                     : `${ModeHint(effectiveMode)}. `}
                 Thay đổi lưu ngay khi chọn. Học viên chỉ thấy mục up ảnh trên giautoandien.io.vn.
             </p>
             {!storageConfigured && (
-                <p className="mt-1 text-[11px] font-semibold text-red-500">
+                <p className="mt-1 text-[12.5px] font-semibold text-red-500">
                     Chưa cấu hình kho lưu trữ ảnh nên học viên chưa thấy mục up ảnh.
                 </p>
             )}
-            {error && <p className="mt-1 text-[11px] font-bold text-red-500">{error}</p>}
+            {error && <p className="mt-1 text-[12.5px] font-bold text-red-500">{error}</p>}
         </div>
     )
 }

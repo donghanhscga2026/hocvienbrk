@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { canManageCourse, getCourseAuthContext } from '@/lib/course/permissions'
 import { isAssignmentImagesOwnerCourse } from '@/lib/assignment-images/server'
-import { readCourseImageMode } from '@/lib/assignment-images/server'
+import { lessonModeConfigKey, readCourseImageMode } from '@/lib/assignment-images/server'
+import { parseStoredMode } from '@/lib/assignment-images/shared'
 import { courseImageStorageStatus } from '@/lib/assignment-storage/server'
 import {
     autoLessonStatus,
@@ -84,13 +85,26 @@ export async function GET(request: NextRequest) {
         const assignmentRows = markerLessonIds.length
             ? await prisma.systemConfig.findMany({
                 where: {
-                    key: { in: markerLessonIds.map(lessonAssignmentDefaultKey) },
+                    key: {
+                        in: [
+                            ...markerLessonIds.map(lessonAssignmentDefaultKey),
+                            ...markerLessonIds.map(lessonModeConfigKey),
+                        ],
+                    },
                 },
                 select: { key: true, value: true },
             })
             : []
         const lessonAssignmentContents: Record<string, string> = {}
+        const lessonImageModes: Record<string, string> = {}
         for (const row of assignmentRows) {
+            if (row.key.startsWith('assignment-images:lesson:')) {
+                const mode = parseStoredMode(row.value)
+                if (mode) {
+                    lessonImageModes[row.key.slice('assignment-images:lesson:'.length)] = mode
+                }
+                continue
+            }
             const setting = parseLessonAssignmentDefault(row.value)
             if (setting.mode === 'custom') {
                 lessonAssignmentContents[row.key.slice('assignment-default:lesson:'.length)] =
@@ -108,8 +122,13 @@ export async function GET(request: NextRequest) {
             markers,
             prepared,
             courseDefault,
+            defaultOverview: {
+                totalLessons: overview.totalLessons,
+                applyingLessons: overview.applyingLessons,
+            },
             lessonAssignmentModes: overview.lessonModes,
             lessonAssignmentContents,
+            lessonImageModes,
             imageMode: imageMode ?? 'off',
             storageConfigured: storage.storageConfigured,
             lessons,
