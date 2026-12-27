@@ -13,105 +13,118 @@ interface BrevoWebhookPayload {
   contact_id?: number;
 }
 
+/**
+ * [Tối ưu Vercel gói 4, 27/12/2026] Trước đây mỗi sự kiện Brevo chạy
+ * updateMany theo toEmail equals insensitive trên toàn bộ bảng log chiến
+ * dịch (bảng không có cột message-id hay index theo email — thêm index
+ * cần migration riêng), sửa mọi dòng lịch sử của địa chỉ đó và ghi log
+ * từng sự kiện. Nay chỉ cập nhật đúng dòng log mới nhất còn ở trạng thái
+ * SENT của địa chỉ (sự kiện luôn thuộc về thư vừa gửi gần nhất), tra cứu
+ * theo email thường hóa chữ thường trước, không khớp mới thử insensitive
+ * trong cửa sổ 30 ngày. Thống kê giao/mở/click trong admin giữ nguyên
+ * cách ghi errorCode như cũ. Nợ còn lại: index theo toEmail + sentAt
+ * (migration chờ duyệt riêng).
+ */
+async function updateLatestCampaignLog(
+  email: string,
+  data: { status?: string; errorType?: string; errorCode: string },
+) {
+  const normalized = email.trim().toLowerCase();
+  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const latest =
+    (await prisma.emailCampaignLog.findFirst({
+      where: { toEmail: normalized, status: "SENT", sentAt: { gte: since } },
+      orderBy: { sentAt: "desc" },
+      select: { id: true },
+    })) ??
+    (await prisma.emailCampaignLog.findFirst({
+      where: {
+        toEmail: { equals: normalized, mode: "insensitive" },
+        status: "SENT",
+        sentAt: { gte: since },
+      },
+      orderBy: { sentAt: "desc" },
+      select: { id: true },
+    }));
+  if (!latest) return;
+  await prisma.emailCampaignLog.update({
+    where: { id: latest.id },
+    data,
+  });
+}
+
+async function blacklist(email: string, reason: string) {
+  const normalized = email.trim().toLowerCase();
+  await prisma.emailBlacklist.upsert({
+    where: { email: normalized },
+    create: { email: normalized, reason },
+    update: {},
+  });
+}
+
 export async function POST(req: Request) {
-  const body: BrevoWebhookPayload = await req.json();
-
-  const { event, email, "message-id": messageId, reason, tag, link } = body;
-
-  console.log(`[Brevo Webhook] Event: ${event} | Email: ${email} | MessageID: ${messageId}`);
+  const body: BrevoWebhookPayload = await req.json().catch(() => ({}) as BrevoWebhookPayload);
+  const { event, email, reason, link } = body;
+  if (!event || !email) {
+    return NextResponse.json({ received: true });
+  }
 
   try {
     switch (event) {
-      case 'hard_bounce': {
-        await prisma.emailCampaignLog.updateMany({
-          where: { toEmail: { equals: email, mode: 'insensitive' }, status: "SENT" },
-          data: {
-            status: "BOUNCED",
-            errorType: "HARD_BOUNCE",
-            errorCode: reason || `Hard bounce (Brevo webhook)`,
-          },
+      case "hard_bounce": {
+        await updateLatestCampaignLog(email, {
+          status: "BOUNCED",
+          errorType: "HARD_BOUNCE",
+          errorCode: reason || "Hard bounce (Brevo webhook)",
         });
-
         await prisma.user.updateMany({
-          where: { email: { equals: email, mode: 'insensitive' } },
+          where: { email: email.trim().toLowerCase() },
           data: { emailVerified: null },
         });
-
-        const existing = await prisma.emailBlacklist.findUnique({
-          where: { email },
-        });
-        if (!existing) {
-          await prisma.emailBlacklist.create({
-            data: { email, reason: "HARD_BOUNCE" },
-          });
-        }
+        await blacklist(email, "HARD_BOUNCE");
         break;
       }
 
-      case 'soft_bounce': {
-        await prisma.emailCampaignLog.updateMany({
-          where: { toEmail: { equals: email, mode: 'insensitive' }, status: "SENT" },
-          data: {
-            status: "BOUNCED",
-            errorType: "SOFT_BOUNCE",
-            errorCode: reason || `Soft bounce (Brevo webhook)`,
-          },
+      case "soft_bounce": {
+        await updateLatestCampaignLog(email, {
+          status: "BOUNCED",
+          errorType: "SOFT_BOUNCE",
+          errorCode: reason || "Soft bounce (Brevo webhook)",
         });
         break;
       }
 
-      case 'delivered': {
-        await prisma.emailCampaignLog.updateMany({
-          where: { toEmail: { equals: email, mode: 'insensitive' }, status: "SENT" },
-          data: { errorCode: "DELIVERED" },
-        });
+      case "delivered": {
+        await updateLatestCampaignLog(email, { errorCode: "DELIVERED" });
         break;
       }
 
-      case 'opened': {
-        await prisma.emailCampaignLog.updateMany({
-          where: { toEmail: { equals: email, mode: 'insensitive' } },
-          data: { errorCode: "OPENED" },
-        });
+      case "opened": {
+        await updateLatestCampaignLog(email, { errorCode: "OPENED" });
         break;
       }
 
-      case 'click': {
+      case "click": {
         if (link) {
-          await prisma.emailCampaignLog.updateMany({
-            where: { toEmail: { equals: email, mode: 'insensitive' } },
-            data: { errorCode: `CLICKED: ${link.substring(0, 100)}` },
+          await updateLatestCampaignLog(email, {
+            errorCode: `CLICKED: ${link.substring(0, 100)}`,
           });
         }
         break;
       }
 
-      case 'unsubscribed': {
-        const existing = await prisma.emailBlacklist.findUnique({
-          where: { email },
-        });
-        if (!existing) {
-          await prisma.emailBlacklist.create({
-            data: { email, reason: "Hủy đăng ký" },
-          });
-        }
+      case "unsubscribed": {
+        await blacklist(email, "Hủy đăng ký");
         break;
       }
 
-      case 'spam': {
-        const existing = await prisma.emailBlacklist.findUnique({
-          where: { email },
-        });
-        if (!existing) {
-          await prisma.emailBlacklist.create({
-            data: { email, reason: "SPAM" },
-          });
-        }
+      case "spam": {
+        await blacklist(email, "SPAM");
         break;
       }
 
       default:
-        console.log(`[Brevo Webhook] Unknown event: ${event}`);
+        break;
     }
 
     return NextResponse.json({ received: true });

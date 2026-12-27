@@ -6,6 +6,7 @@ import {
     autoLessonSettingsKey,
     autoLessonStatus,
     ensureAutoLessonForCourse,
+    invalidateAutoLessonCache,
     readAutoLessonSettings,
 } from '@/lib/auto-lesson/server'
 import { validateAutoLessonSettings } from '@/lib/auto-lesson/shared'
@@ -85,6 +86,8 @@ export async function POST(request: NextRequest) {
             create: { key, value: validated.settings as any },
             update: { value: validated.settings as any },
         })
+        // Cài đặt vừa lưu phải áp ngay, không chờ cache 60 giây hết hạn.
+        invalidateAutoLessonCache(courseId)
         // Vừa bật lịch mà đã tới giờ tạo thì tạo luôn bài đến hạn.
         await ensureAutoLessonForCourse(courseId).catch(error => {
             console.error('[auto-lesson] lazy ensure error:', error)

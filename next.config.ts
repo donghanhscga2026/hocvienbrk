@@ -176,13 +176,20 @@ const nextConfig: NextConfig = {
             ].join("; "),
           },
           {
-            // [Bảo mật P0] Chính sách siết chặt chạy ở chế độ chỉ báo cáo
-            // (không chặn) để thu thập vi phạm thật qua /api/csp-report,
-            // làm căn cứ bỏ 'unsafe-inline' ở bản CSP bắt buộc trong đợt sau.
+            // [Bảo mật P0] Chính sách chạy ở chế độ chỉ báo cáo (không
+            // chặn) để thu thập vi phạm thật qua /api/csp-report.
+            // [Tối ưu Vercel gói 4, 27/12/2026] script-src phải có
+            // 'unsafe-inline' như chính sách bắt buộc: Next.js và script
+            // khởi tạo theme luôn nội tuyến, thiếu nó thì mỗi trang gửi
+            // một báo cáo vi phạm (đo thật 3.900 lượt/12 giờ, điểm nóng
+            // CPU lớn nhất) mà không cho tín hiệu mới. Có 'unsafe-inline'
+            // thì báo cáo còn lại là vi phạm thật từ nguồn ngoài. Việc bỏ
+            // 'unsafe-inline' cần nonce/hash cho script nội tuyến, làm ở
+            // đợt riêng khi đó mới bật lại bản Report-Only không có nó.
             key: "Content-Security-Policy-Report-Only",
             value: [
               "default-src 'self'",
-              "script-src 'self' https://www.youtube.com",
+              `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://www.youtube.com`,
               "style-src 'self' 'unsafe-inline' https:",
               "img-src 'self' data: https: blob:",
               "font-src 'self' data: https:",

@@ -1,6 +1,8 @@
 import 'server-only'
 import prisma from '@/lib/prisma'
-import { isAssignmentImagesOwnerCourse } from '@/lib/assignment-images/server'
+// Nhập thẳng từ assignment-storage để đường cron GitHub Actions không kéo
+// theo next/headers (assignment-images/server dùng headers() của Next).
+import { isAssignmentImagesOwnerCourse } from '@/lib/assignment-storage/server'
 import {
     pickPreparedForDate,
     resolvePreparedLessonTitle,
@@ -42,19 +44,53 @@ function autoLessonMarkerPrefix(courseId: number): string {
     return `auto-lesson:created:${courseId}:`
 }
 
+/**
+ * [Tối ưu Vercel gói 4, 27/12/2026] Cache ngắn trong tiến trình cho cài
+ * đặt + dấu mốc: kiểm tra lười chạy ở mỗi lượt mở trang học của mọi học
+ * viên, trước đây mỗi lượt tốn 3 truy vấn DB (chủ sở hữu, cài đặt, dấu
+ * mốc) dù kết quả gần như không đổi trong ngày. Cache 60 giây theo khóa;
+ * giảng viên lưu cài đặt mới thì route cài đặt gọi
+ * invalidateAutoLessonCache để áp ngay, bài vừa tạo cũng xóa cache dấu
+ * mốc. Độ trễ tối đa 60 giây ở các tiến trình khác là chấp nhận được cho
+ * lịch tạo/hiện bài theo ngày.
+ */
+const AUTO_LESSON_CACHE_TTL_MS = 60_000
+const settingsCache = new Map<number, { at: number; value: AutoLessonSettings }>()
+const markersCache = new Map<number, { at: number; value: { date: string; lessonId: string }[] }>()
+const ownerCourseCache = new Map<number, { at: number; value: boolean }>()
+
+export function invalidateAutoLessonCache(courseId: number): void {
+    settingsCache.delete(courseId)
+    markersCache.delete(courseId)
+}
+
+async function isOwnerCourseCached(courseId: number): Promise<boolean> {
+    const hit = ownerCourseCache.get(courseId)
+    if (hit && Date.now() - hit.at < AUTO_LESSON_CACHE_TTL_MS) return hit.value
+    const value = await isAssignmentImagesOwnerCourse(courseId)
+    ownerCourseCache.set(courseId, { at: Date.now(), value })
+    return value
+}
+
 export async function readAutoLessonSettings(
     courseId: number,
 ): Promise<AutoLessonSettings> {
+    const hit = settingsCache.get(courseId)
+    if (hit && Date.now() - hit.at < AUTO_LESSON_CACHE_TTL_MS) return hit.value
     const row = await prisma.systemConfig.findUnique({
         where: { key: autoLessonSettingsKey(courseId) },
         select: { value: true },
     })
-    return parseAutoLessonSettings(row?.value)
+    const value = parseAutoLessonSettings(row?.value)
+    settingsCache.set(courseId, { at: Date.now(), value })
+    return value
 }
 
 export async function readAutoLessonMarkers(
     courseId: number,
 ): Promise<{ date: string; lessonId: string }[]> {
+    const hit = markersCache.get(courseId)
+    if (hit && Date.now() - hit.at < AUTO_LESSON_CACHE_TTL_MS) return hit.value
     const prefix = autoLessonMarkerPrefix(courseId)
     const rows = await prisma.systemConfig.findMany({
         where: { key: { startsWith: prefix } },
@@ -67,6 +103,7 @@ export async function readAutoLessonMarkers(
             markers.push({ date: row.key.slice(prefix.length), lessonId: value.lessonId })
         }
     }
+    markersCache.set(courseId, { at: Date.now(), value: markers })
     return markers
 }
 
@@ -87,7 +124,7 @@ export async function ensureAutoLessonForCourse(
     courseId: number,
     now: Date = new Date(),
 ): Promise<EnsureAutoLessonResult> {
-    if (!(await isAssignmentImagesOwnerCourse(courseId))) {
+    if (!(await isOwnerCourseCached(courseId))) {
         return { created: false, reason: 'not-owner' }
     }
     const settings = await readAutoLessonSettings(courseId)
@@ -185,6 +222,7 @@ export async function ensureAutoLessonForCourse(
         data: { updatedAt: new Date() },
     }).catch(() => null)
 
+    markersCache.delete(courseId)
     return { created: true, lessonId: lesson.id, date: targetDate }
 }
 

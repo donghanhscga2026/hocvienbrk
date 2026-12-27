@@ -12,10 +12,20 @@ export const dynamic = 'force-dynamic'
 /**
  * [Tối ưu Vercel gói 3, 25/12/2026] Danh sách khóa đầy đủ của trang chủ
  * classic chỉ tải khi khách bấm xem thêm một nhóm, mở link thanh toán sâu
- * hoặc dùng khảo sát lộ trình — thay vì serialize cả ~95 khóa vào HTML của
- * mọi lượt xem trang chủ. Dữ liệu khóa là công khai (courseCardSelect,
- * không tài khoản ngân hàng); phần cá nhân duy nhất là việc loại khóa của
- * chính người xem khỏi nhóm công khai, nên phản hồi để private/no-store.
+ * hoặc xem bản đồ lộ trình cá nhân — thay vì serialize cả ~95 khóa vào
+ * HTML của mọi lượt xem trang chủ. Dữ liệu khóa là công khai
+ * (courseCardSelect, không tài khoản ngân hàng); phần cá nhân duy nhất là
+ * việc loại khóa của chính người xem khỏi nhóm công khai.
+ *
+ * [Tối ưu Vercel gói 4, 27/12/2026]
+ * - Bỏ dữ liệu gửi trùng: trước đây mỗi khóa xuất hiện hai lần trong phản
+ *   hồi (courses đầy đủ + groupedOtherCourses đầy đủ, khoảng 201KB). Nay
+ *   groupedOtherCourses chỉ gồm mã khóa theo nhóm, phía trình duyệt tự
+ *   ghép lại từ courses.
+ * - Khách chưa đăng nhập: phản hồi không chứa dữ liệu cá nhân nào nên cho
+ *   CDN cache ngắn (5 phút, dùng bản cũ thêm 10 phút khi làm mới), các
+ *   lượt xem thêm của khách không còn chạm function. Người đã đăng nhập
+ *   giữ private/no-store như cũ vì nhóm đã loại khóa của chính họ.
  */
 export async function GET() {
   const [session, profile, sectionsConfig] = await Promise.all([
@@ -46,8 +56,23 @@ export async function GET() {
   const { groupedOtherCourses } = groupHomepageCourses(
     safeCourses, myCourseIds, enrollmentsMap, sectionsConfig,
   )
+  const groupedCourseIds = groupedOtherCourses.map(group => ({
+    category: group.category,
+    courseIds: group.courses.map((course: any) => course.id),
+  }))
+
+  const headers: Record<string, string> = userIdNum != null
+    ? { 'Cache-Control': 'private, no-store' }
+    : {
+        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+        // Phản hồi khách và người đã đăng nhập khác nhau theo cookie phiên;
+        // khai báo Vary để CDN không phục vụ nhầm bản của khách cho người
+        // đã đăng nhập.
+        Vary: 'Cookie',
+      }
+
   return NextResponse.json(
-    { courses: safeCourses, groupedOtherCourses },
-    { headers: { 'Cache-Control': 'private, no-store' } },
+    { courses: safeCourses, groupedCourseIds },
+    { headers },
   )
 }

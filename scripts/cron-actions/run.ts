@@ -239,6 +239,18 @@ async function runBrkGraceProcessing() {
   return runBrkGraceCron()
 }
 
+// [Tối ưu Vercel gói 4, 27/12/2026] Tự tạo bài giảng mỗi ngày chuyển từ
+// Vercel Cron (vercel.json, 14:00 UTC) sang Actions đúng chuẩn nhà.
+// ensureAllAutoLessons idempotent theo dấu mốc từng ngày và kiểm tra lười
+// ở trang học vẫn là đường dự phòng nếu lịch Actions bị bỏ qua/trì hoãn.
+// Cần secret ASSIGNMENT_IMAGES_OWNER_EMAIL phía Actions để nhận diện
+// khóa chủ sở hữu; thiếu secret thì job trả checked nhưng không tạo bài
+// (reason not-owner) và kiểm tra lười trên Vercel vẫn tạo đúng ngày.
+async function runAutoLessons() {
+  const { ensureAllAutoLessons } = await import('@/lib/auto-lesson/server')
+  return ensureAllAutoLessons()
+}
+
 
 
 const JOBS: Record<string, JobFn> = {
@@ -262,6 +274,7 @@ const JOBS: Record<string, JobFn> = {
   'mbtca-orchestrator': runMbtcaOrchestrator,
   'booking-reminders': runBookingReminders,
   'brk-grace-processing': runBrkGraceProcessing,
+  'auto-lessons': runAutoLessons,
 }
 
 async function main() {
