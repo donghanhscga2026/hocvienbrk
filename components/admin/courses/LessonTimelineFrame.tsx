@@ -122,7 +122,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
     const [data, setData] = useState<TimelineData | null>(null)
     const [error, setError] = useState('')
     const [saving, setSaving] = useState(false)
-    const [showSettings, setShowSettings] = useState(false)
+    const [openSetting, setOpenSetting] = useState<'auto' | 'default' | 'images' | null>(null)
     const [editingQueueId, setEditingQueueId] = useState<string | null>(null)
     const [addingQueue, setAddingQueue] = useState(false)
     const [queueDraft, setQueueDraft] = useState<EntryDraft>(EMPTY_DRAFT)
@@ -466,34 +466,40 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                     <CalendarRange className="h-5 w-5 text-indigo-500" /> Lịch buổi học sắp tới
                     {saving && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
                 </h2>
-                <div className="flex flex-wrap gap-1.5">
-                    <button
-                        type="button"
-                        onClick={() => void reload()}
-                        className={smallButtonClass}
-                    >
-                        <RefreshCw className="h-3.5 w-3.5" /> Tải lại
-                    </button>
-                    <button
-                        type="button"
-                        aria-expanded={showSettings}
-                        onClick={() => {
-                            setShowSettings(!showSettings)
-                            if (showSettings) void reload()
-                        }}
-                        className={smallButtonClass}
-                    >
-                        {showSettings ? 'Thu gọn cài đặt chung ▴' : 'Cài đặt chung ▾'}
-                    </button>
-                </div>
+                <button
+                    type="button"
+                    onClick={() => void reload()}
+                    className={smallButtonClass}
+                >
+                    <RefreshCw className="h-3.5 w-3.5" /> Tải lại
+                </button>
             </div>
-            <div className="mt-1.5 flex flex-wrap gap-1">
-                <span className={chipClass}>{autoChip}</span>
-                <span className={chipClass}>
-                    Bài tập mặc định: {data.courseDefault.enabled ? 'đang bật' : 'đang tắt'}
-                </span>
-                <span className={chipClass}>{IMAGE_LABELS[data.imageMode]}</span>
-                <span className={chipClass}>Hàng đợi còn {prepared.queue.length} bài</span>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                <span className="text-[11px] font-bold text-gray-400">Cài đặt chung:</span>
+                {([
+                    { key: 'auto', label: autoChip },
+                    {
+                        key: 'default',
+                        label: `Bài tập mặc định: ${data.courseDefault.enabled ? 'đang bật' : 'đang tắt'}`,
+                    },
+                    { key: 'images', label: IMAGE_LABELS[data.imageMode].replace('Ảnh:', 'Ảnh minh chứng:') },
+                ] as { key: 'auto' | 'default' | 'images'; label: string }[]).map(item => (
+                    <button
+                        key={item.key}
+                        type="button"
+                        aria-expanded={openSetting === item.key}
+                        onClick={() => {
+                            if (openSetting !== null) void reload()
+                            setOpenSetting(openSetting === item.key ? null : item.key)
+                        }}
+                        className={`${chipClass} transition-colors hover:bg-indigo-50 ${openSetting === item.key
+                            ? 'border-indigo-300 bg-indigo-50 font-bold text-indigo-700'
+                            : ''
+                            }`}
+                    >
+                        {item.label} {openSetting === item.key ? '▴' : '▾'}
+                    </button>
+                ))}
                 <span className={chipClass}>
                     Đã tự tạo {data.status.createdCount} buổi
                 </span>
@@ -504,16 +510,37 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                 </p>
             )}
 
-            {showSettings && (
-                <div className="mt-2.5 space-y-2.5">
-                    <AutoLessonCourseSetting courseId={courseId} />
-                    <AssignmentDefaultCourseSetting courseId={courseId} />
-                    <AssignmentImagesCourseSetting courseId={courseId} />
+            {openSetting !== null && (
+                <div className="mt-2">
+                    {openSetting === 'auto' && <AutoLessonCourseSetting courseId={courseId} />}
+                    {openSetting === 'default' && <AssignmentDefaultCourseSetting courseId={courseId} />}
+                    {openSetting === 'images' && <AssignmentImagesCourseSetting courseId={courseId} />}
                 </div>
             )}
 
             {/* Hàng đợi soạn trước: một hàng tóm tắt, bấm mở mới xem/sửa chi tiết */}
-            <div className="mt-3 border-t border-gray-100 pt-2.5">
+            <div className="mt-2.5 border-t border-gray-100 pt-2">
+                {prepared.queue.length === 0 && !showQueue ? (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <h3 className="text-[13px] font-bold text-gray-800">
+                            Hàng đợi soạn trước:
+                            <span className="ml-1.5 font-medium text-gray-500">chưa có bài</span>
+                        </h3>
+                        <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => {
+                                setAddingQueue(true)
+                                setEditingQueueId(null)
+                                setQueueDraft(EMPTY_DRAFT)
+                            }}
+                            className={`${smallButtonClass} ml-auto`}
+                        >
+                            <Plus className="h-3.5 w-3.5" /> Thêm bài
+                        </button>
+                    </div>
+                ) : (
+                <>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
                     <h3 className="text-[13px] font-bold text-gray-800">
                         Hàng đợi soạn trước ({prepared.queue.length} bài)
@@ -664,10 +691,12 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                         </ol>
                     </>
                 )}
+                </>
+                )}
             </div>
 
             {/* Dòng thời gian buổi sắp tới: mỗi buổi một hàng gọn, bấm để mở hộp sửa */}
-            <div className="mt-3 border-t border-gray-100 pt-2.5">
+            <div className="mt-2.5 border-t border-gray-100 pt-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-[13px] font-bold text-gray-800">
                         Các buổi sắp tới
