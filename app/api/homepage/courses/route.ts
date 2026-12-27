@@ -64,11 +64,16 @@ export async function GET() {
   const headers: Record<string, string> = userIdNum != null
     ? { 'Cache-Control': 'private, no-store' }
     : {
-        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-        // Phản hồi khách và người đã đăng nhập khác nhau theo cookie phiên;
-        // khai báo Vary để CDN không phục vụ nhầm bản của khách cho người
-        // đã đăng nhập.
-        Vary: 'Cookie',
+        // Không đặt Vary: Cookie — Vercel CDN không cache phản hồi có
+        // Vary khác ngoài các header nó tự quản, kiểm chứng sống
+        // 27/12/2026 cho thấy MISS mọi lượt. Bản khách không chứa dữ
+        // liệu cá nhân (chỉ khóa công khai + nhóm chưa loại khóa của
+        // người xem) nên CDN phục vụ bản này cho cả người đã đăng nhập
+        // cũng không lộ gì; khác biệt duy nhất là nhóm còn hiện khóa
+        // của chính họ. Phản hồi người đã đăng nhập luôn private nên
+        // không bao giờ vào cache dùng chung.
+        'Cache-Control': 'public, max-age=0, must-revalidate',
+        'CDN-Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
       }
 
   return NextResponse.json(
