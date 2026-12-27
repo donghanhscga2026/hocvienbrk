@@ -35,6 +35,8 @@ interface AdminTeacher {
     id: number
     name: string | null
     email: string | null
+    role: string
+    envOwner: boolean
     enabledByAdmin: boolean
     connected: boolean
     bucket: string | null
@@ -55,6 +57,8 @@ export default function AssignmentStoragePage() {
     const [message, setMessage] = useState('')
     const [error, setError] = useState('')
     const [adminTeachers, setAdminTeachers] = useState<AdminTeacher[] | null>(null)
+    const [adminQuery, setAdminQuery] = useState('')
+    const [adminFilter, setAdminFilter] = useState<'all' | 'enabled' | 'disabled' | 'connected'>('all')
 
     const loadStatus = useCallback(async () => {
         try {
@@ -192,6 +196,28 @@ export default function AssignmentStoragePage() {
             setBusy('')
         }
     }
+
+    const adminCounts = {
+        total: adminTeachers?.length ?? 0,
+        enabled: adminTeachers?.filter(teacher => teacher.enabledByAdmin || teacher.envOwner).length ?? 0,
+        disabled: adminTeachers?.filter(teacher => !teacher.enabledByAdmin && !teacher.envOwner).length ?? 0,
+        connected: adminTeachers?.filter(teacher => teacher.connected || teacher.envOwner).length ?? 0,
+    }
+    const normalizeSearch = (value: string) => value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
+    const adminNeedle = normalizeSearch(adminQuery.trim())
+    const visibleAdminTeachers = (adminTeachers ?? []).filter(teacher => {
+        if (adminFilter === 'enabled' && !teacher.enabledByAdmin && !teacher.envOwner) return false
+        if (adminFilter === 'disabled' && (teacher.enabledByAdmin || teacher.envOwner)) return false
+        if (adminFilter === 'connected' && !teacher.connected && !teacher.envOwner) return false
+        if (!adminNeedle) return true
+        return normalizeSearch(`${teacher.name || ''} ${teacher.email || ''}`).includes(adminNeedle)
+    })
+    const adminFilterChips: Array<{ id: typeof adminFilter, label: string, count: number }> = [
+        { id: 'all', label: 'Tất cả', count: adminCounts.total },
+        { id: 'enabled', label: 'Đã bật', count: adminCounts.enabled },
+        { id: 'disabled', label: 'Chưa bật', count: adminCounts.disabled },
+        { id: 'connected', label: 'Đã nối kho', count: adminCounts.connected },
+    ]
 
     return (
         <ManagementWorkspace active="courses">
@@ -354,21 +380,57 @@ export default function AssignmentStoragePage() {
                     <section className="rounded-2xl border border-brk-outline bg-white p-5">
                         <h2 className="text-base font-bold">Quản trị: mở tính năng kho ảnh cho giảng viên</h2>
                         <p className="mt-1 text-xs leading-5 text-brk-muted">
-                            Bật cho giảng viên nào thì giảng viên đó mới thấy màn hình này và nối kho riêng được.
-                            Tắt đi thì học viên không up thêm được, ảnh đã nộp vẫn xem được.
+                            Bật cho ai thì người đó mới thấy màn hình này và nối kho riêng được, kể cả quản trị
+                            có đứng lớp dạy khóa. Tắt đi thì học viên không up thêm được, ảnh đã nộp vẫn xem được.
                         </p>
-                        <ul className="mt-3 divide-y divide-gray-100">
-                            {adminTeachers.map(teacher => (
-                                <li key={teacher.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                                    <div>
-                                        <p className="font-semibold">{teacher.name || teacher.email}</p>
-                                        <p className="text-xs text-brk-muted">
-                                            {teacher.email} · {teacher.connected
-                                                ? `Đã nối kho ${teacher.bucket} (${teacher.region}), ${teacher.imageCount} ảnh, khoảng ${teacher.totalSizeLabel}`
-                                                : 'Chưa nối kho'}
+                        <p className="mt-2 text-xs font-semibold text-brk-muted">
+                            Tổng {adminCounts.total} tài khoản · Đã bật {adminCounts.enabled} · Chưa bật {adminCounts.disabled} · Đã nối kho {adminCounts.connected}
+                        </p>
+                        <input
+                            type="search"
+                            value={adminQuery}
+                            onChange={event => setAdminQuery(event.target.value)}
+                            placeholder="Tìm theo tên hoặc email…"
+                            aria-label="Tìm giảng viên theo tên hoặc email"
+                            className="mt-3 min-h-11 w-full rounded-xl border border-brk-outline bg-white px-3 py-2 text-sm"
+                        />
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                            {adminFilterChips.map(chip => (
+                                <button
+                                    key={chip.id}
+                                    type="button"
+                                    onClick={() => setAdminFilter(chip.id)}
+                                    aria-pressed={adminFilter === chip.id}
+                                    className={`min-h-9 rounded-full px-3 text-xs font-semibold ${adminFilter === chip.id ? 'bg-brk-primary text-white' : 'bg-gray-100 text-gray-600'}`}
+                                >
+                                    {chip.label} ({chip.count})
+                                </button>
+                            ))}
+                        </div>
+                        <ul className="mt-2 max-h-[420px] divide-y divide-gray-100 overflow-y-auto pr-1">
+                            {visibleAdminTeachers.map(teacher => (
+                                <li key={teacher.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+                                    <div className="min-w-0">
+                                        <p className="truncate font-semibold">
+                                            {teacher.name || teacher.email}
+                                            <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-500">
+                                                {teacher.role === 'ADMIN' ? 'Quản trị' : 'Giảng viên'}
+                                            </span>
+                                        </p>
+                                        <p className="truncate text-xs text-brk-muted">
+                                            {teacher.email} · {teacher.envOwner
+                                                ? 'Đã cấu hình sẵn kho hệ thống'
+                                                : teacher.connected
+                                                    ? `Đã nối kho ${teacher.bucket} (${teacher.region}), ${teacher.imageCount} ảnh, khoảng ${teacher.totalSizeLabel}`
+                                                    : 'Chưa nối kho'}
                                         </p>
                                     </div>
                                     <div className="flex items-center gap-2">
+                                        {teacher.envOwner ? (
+                                            <span className="min-h-9 rounded-full bg-teal-50 px-3.5 py-2 text-xs font-bold text-teal-700">
+                                                Đã cấu hình sẵn
+                                            </span>
+                                        ) : (<>
                                         {teacher.connected && (
                                             <button
                                                 type="button"
@@ -393,12 +455,16 @@ export default function AssignmentStoragePage() {
                                         >
                                             {teacher.enabledByAdmin ? 'Đang bật' : 'Đang tắt'}
                                         </button>
+                                        </>)}
                                     </div>
                                 </li>
                             ))}
                         </ul>
                         {adminTeachers.length === 0 && (
                             <p className="mt-3 text-sm text-brk-muted">Chưa có tài khoản giảng viên nào.</p>
+                        )}
+                        {adminTeachers.length > 0 && visibleAdminTeachers.length === 0 && (
+                            <p className="mt-3 text-sm text-brk-muted">Không có tài khoản nào khớp tìm kiếm hoặc bộ lọc này.</p>
                         )}
                     </section>
                 )}
