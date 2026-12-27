@@ -92,18 +92,24 @@ function HomePageContent({
   }, [session?.user, openMbw, website])
 
   // [Tối ưu Vercel gói 3] Trang chủ classic không còn gửi sẵn toàn bộ khóa
-  // trong HTML; link thanh toán sâu/khảo sát mới tải danh sách đầy đủ.
+  // trong HTML; chỉ tải danh sách đầy đủ khi thật sự cần.
+  // [Tối ưu Vercel gói 4, 27/12/2026] Bỏ điều kiện "có khảo sát": khảo sát
+  // lộ trình hiện sẵn trên trang chủ nên điều kiện đó làm mọi khách tự tải
+  // thêm danh mục đầy đủ ngay khi mở trang. Chỉ còn hai nhu cầu thật:
+  // link thanh toán sâu (paymentCourseId) và bản đồ lộ trình của người đã
+  // có lộ trình cá nhân (customPath) cần allCourses để đối chiếu.
   const [lazyCourses, setLazyCourses] = useState<any[] | null>(null)
   const allCourses = courses.length > 0 ? courses : (lazyCourses || [])
+  const needsAllCourses = Boolean(paymentCourseId) || (customPath != null && customPath.length > 0)
   useEffect(() => {
     if (!lazyGroups || courses.length > 0) return
-    if (!paymentCourseId && !(survey && (survey.flow || survey.questions?.length > 0))) return
+    if (!needsAllCourses) return
     let cancelled = false
     loadHomepageCourses()
       .then(data => { if (!cancelled) setLazyCourses(data.courses) })
       .catch(() => {})
     return () => { cancelled = true }
-  }, [lazyGroups, courses.length, paymentCourseId, survey])
+  }, [lazyGroups, courses.length, needsAllCourses])
 
   useEffect(() => {
     if (paymentCourseId) {

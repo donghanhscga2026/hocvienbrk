@@ -1,6 +1,8 @@
 /* Kiểm chứng các bất biến bảo mật P0:
    1) CSP bắt buộc không còn wildcard https: ở script-src; CSP Report-Only
-      siết chặt (không unsafe-inline, không https:) và trỏ về /api/csp-report.
+      không wildcard https:, script-src khớp bản bắt buộc (gồm
+      unsafe-inline — xem ghi chú gói cắt CPU 4 ở dưới) và trỏ về
+      /api/csp-report.
    2) proxy.ts chặn cứng các đường dẫn dò quét (dotfile, file sao lưu) bằng
       hàm isBlockedProbePath, chạy trước mọi logic định tuyến theo domain.
    3) /api/csp-report được phép trên domain riêng (domainRoute = system)
@@ -51,7 +53,16 @@ async function run() {
   ok(reportOnlyRaw, 'Có header CSP Report-Only')
   const reportOnly = parseCsp(reportOnlyRaw || '')
   const roScript = reportOnly.get('script-src') || []
-  ok(!roScript.includes("'unsafe-inline'"), 'CSP Report-Only: script-src không có unsafe-inline')
+  // [Tối ưu Vercel gói 4, 27/12/2026] Report-Only từng siết hơn bản bắt
+  // buộc (không unsafe-inline) để thu thập vi phạm, nhưng script nội
+  // tuyến của Next.js/theme khiến gần như mỗi trang gửi một báo cáo:
+  // đo thật 3.900/5.800 lượt gọi function trong 12 giờ, khoảng 1 phút
+  // CPU, toàn nhiễu đã biết. Report-Only không chặn gì nên khớp
+  // script-src với bản bắt buộc không làm yếu bảo vệ thật; báo cáo còn
+  // lại là vi phạm từ nguồn ngoài. Khi làm nonce/hash cho script nội
+  // tuyến ở đợt riêng, bật lại bản siết chặt và đổi khẳng định này.
+  ok(roScript.includes("'unsafe-inline'"), 'CSP Report-Only: script-src khớp bản bắt buộc (unsafe-inline, gói CPU 4)')
+  ok(roScript.includes("'self'"), 'CSP Report-Only: script-src có self')
   ok(!roScript.includes('https:'), 'CSP Report-Only: script-src không có wildcard https:')
   ok((reportOnly.get('report-uri') || []).includes('/api/csp-report'), 'CSP Report-Only: report-uri trỏ /api/csp-report')
 

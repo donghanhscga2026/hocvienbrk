@@ -545,17 +545,23 @@ export async function updateSiteProfileRuntime(
 
 /**
  * Tăng view count
- * [Tối ưu Vercel 23/12/2026] Gộp trong tiến trình: chỉ ghi DB khi đủ 20 lượt
- * hoặc đã qua 60 giây kể từ lần ghi trước của cùng profile. Số này chỉ hiển
- * thị ở trang quản trị nên sai số vài lượt khi tiến trình tắt là chấp nhận
- * được; đổi lại bỏ được một lượt ghi DB cho mỗi lượt xem trang chủ (kể cả bot).
+ * [Tối ưu Vercel 23/12/2026] Gộp trong tiến trình: chỉ ghi DB khi đủ lượt
+ * hoặc đã qua khoảng chờ kể từ lần ghi trước của cùng profile. Số này chỉ
+ * hiển thị ở trang quản trị nên sai số vài lượt khi tiến trình tắt là chấp
+ * nhận được; đổi lại bỏ được một lượt ghi DB cho mỗi lượt xem trang chủ
+ * (kể cả bot). Gọi kiểu "bắn rồi quên" từ trang, lỗi ghi (kể cả timeout
+ * pool kết nối) được nuốt tại đây, không làm chậm hay hỏng trang.
+ * [Tối ưu Vercel gói 4, 27/12/2026] Nới ngưỡng 20 lượt/60 giây thành
+ * 100 lượt/5 phút: log production có timeout pool ở siteProfile.update
+ * trên trang chủ, ghi thưa hơn giảm tranh chấp kết nối mà số view quản
+ * trị chỉ trễ tối đa 5 phút.
  */
 const profileViewBuffer = new Map<string, { pending: number; lastFlushAt: number }>()
 export async function incrementProfileView(slug: string) {
   const now = Date.now()
   const entry = profileViewBuffer.get(slug) || { pending: 0, lastFlushAt: now }
   entry.pending += 1
-  if (entry.pending < 20 && now - entry.lastFlushAt < 60_000) {
+  if (entry.pending < 100 && now - entry.lastFlushAt < 300_000) {
     profileViewBuffer.set(slug, entry)
     return null
   }

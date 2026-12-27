@@ -97,7 +97,13 @@ export async function GET(request: NextRequest) {
 
         const url = presignB2GetUrl({ config, key, expiresSeconds: 3600 })
         const response = NextResponse.redirect(url, 302)
-        response.headers.set('Cache-Control', 'private, no-store')
+        // [Tối ưu Vercel gói 4, 27/12/2026] Cho trình duyệt của chính
+        // người xem cache chuyển hướng 5 phút (private, không qua CDN
+        // dùng chung): xem lại cùng ảnh trong phiên không còn gọi lại
+        // function + 5 truy vấn kiểm quyền. Link đã ký sống 1 giờ nên
+        // bản cache 5 phút luôn còn hạn; quyền xem vẫn kiểm ở lượt đầu
+        // và mỗi lượt sau khi cache hết hạn.
+        response.headers.set('Cache-Control', 'private, max-age=300')
         return response
     } catch (error: any) {
         console.error('[ASSIGNMENT-IMAGES] Lỗi xem ảnh nộp bài:', error)
