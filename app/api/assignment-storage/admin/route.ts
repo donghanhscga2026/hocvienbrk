@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import prisma from '@/lib/prisma'
 import {
+    assignmentImagesOwnerEmails,
     readTeacherStorage,
     teacherStorageConfigKey,
     writeTeacherStorage,
 } from '@/lib/assignment-storage/server'
+import { isOwnerTeacherEmail } from '@/lib/assignment-images/shared'
 import {
     emptyTeacherStorageRecord,
     formatBytes,
@@ -32,12 +34,15 @@ export async function GET() {
         if (!admin) {
             return NextResponse.json({ error: 'Chỉ quản trị viên mới xem được mục này.' }, { status: 403 })
         }
+        // Quản trị cũng có thể đứng lớp dạy khóa nên nằm trong danh sách
+        // mở tính năng như giảng viên.
         const teachers = await prisma.user.findMany({
-            where: { role: { in: ['TEACHER', 'INSTRUCTOR'] } },
-            select: { id: true, name: true, email: true },
+            where: { role: { in: ['ADMIN', 'TEACHER', 'INSTRUCTOR'] } },
+            select: { id: true, name: true, email: true, role: true },
             orderBy: { name: 'asc' },
             take: 500,
         })
+        const ownerEmails = assignmentImagesOwnerEmails()
         const rows = await prisma.systemConfig.findMany({
             where: { key: { in: teachers.map(teacher => teacherStorageConfigKey(teacher.id)) } },
             select: { key: true, value: true },
@@ -51,6 +56,10 @@ export async function GET() {
                     id: teacher.id,
                     name: teacher.name,
                     email: teacher.email,
+                    role: teacher.role,
+                    // Chủ sở hữu env dùng kho hệ thống cấu hình sẵn, không
+                    // cần bật công tắc hay nối kho riêng.
+                    envOwner: isOwnerTeacherEmail(teacher.email, ownerEmails),
                     enabledByAdmin: record.enabledByAdmin,
                     connected: isStorageConnected(record),
                     bucket: record.bucket ?? null,
@@ -79,10 +88,16 @@ export async function POST(request: NextRequest) {
         }
         const teacher = await prisma.user.findUnique({
             where: { id: teacherId },
-            select: { role: true },
+            select: { role: true, email: true },
         })
-        if (!teacher || (teacher.role !== 'TEACHER' && teacher.role !== 'INSTRUCTOR')) {
+        if (!teacher || (teacher.role !== 'ADMIN' && teacher.role !== 'TEACHER' && teacher.role !== 'INSTRUCTOR')) {
             return NextResponse.json({ error: 'Không tìm thấy giảng viên này.' }, { status: 404 })
+        }
+        if (isOwnerTeacherEmail(teacher.email, assignmentImagesOwnerEmails())) {
+            return NextResponse.json(
+                { error: 'Tài khoản này đã cấu hình sẵn kho hệ thống, không cần bật tính năng.' },
+                { status: 400 },
+            )
         }
         const record = await readTeacherStorage(teacherId)
 

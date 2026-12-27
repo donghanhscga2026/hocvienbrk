@@ -89,7 +89,7 @@ async function run() {
   let markup = renderToStaticMarkup(React.createElement(pages)); assert.ok(markup.includes('/tools/site-profiles/new')); assert.ok(!markup.includes('Landing Page'))
   uiRole = 'ADMIN'; markup = renderToStaticMarkup(React.createElement(pages)); assert.ok(markup.includes('Landing Page'))
   // Exercise API output with the actual handler, including old persisted tool roles.
-  let apiRole = 'INSTRUCTOR'
+  let apiRole = 'INSTRUCTOR', storageEnabled = false
   const api = load('app/api/tools/route.ts', {
     '@/auth': { auth: async () => ({ user: { id: '71', role: apiRole } }) },
     '@/lib/prisma': { __esModule: true, default: { tool: { findMany: async () => [
@@ -97,10 +97,17 @@ async function run() {
       { id: 2, slug: 'courses', url: '/tools/courses', roles: ['TEACHER'], isActive: true },
     ] } } },
     '@/lib/site-profile/deployment-runtime': { getCurrentDeploymentBrand: async () => null }, '@/lib/wi300/project-service': {},
+    '@/lib/assignment-storage/server': { readTeacherStorage: async () => ({ enabledByAdmin: storageEnabled }) },
   })
   let result = await (await api.GET()).json(); assert.deepEqual(result.tools.find(tool => tool.slug === 'pages').roles, ['ADMIN', 'TEACHER'])
   assert.ok(!result.tools.some(tool => tool.roles.includes('INSTRUCTOR')))
+  assert.ok(!result.tools.some(tool => tool.slug === 'assignment-storage'), 'Teacher not enabled for image storage must not see its menu entry')
+  storageEnabled = true; result = await (await api.GET()).json()
+  assert.ok(result.tools.some(tool => tool.slug === 'assignment-storage' && tool.url === '/tools/assignment-storage'), 'Enabled teacher sees image storage menu entry')
+  apiRole = 'ADMIN'; storageEnabled = false; result = await (await api.GET()).json()
+  assert.ok(result.tools.some(tool => tool.slug === 'assignment-storage'), 'Admin always sees image storage menu entry')
   apiRole = 'STUDENT'; result = await (await api.GET()).json(); assert.ok(!result.tools.some(tool => tool.slug === 'pages'))
+  assert.ok(!result.tools.some(tool => tool.slug === 'assignment-storage'), 'Student never sees image storage menu entry')
   // A dry-run must never issue writes, including the requested admin-26 promotion.
   let migrationWrites = 0
   const migrationDb = {

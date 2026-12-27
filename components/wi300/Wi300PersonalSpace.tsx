@@ -7,7 +7,7 @@ import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import Wi300CourseCover from './Wi300CourseCover'
 import { ExternalAppsCatalog } from './Wi300ExternalApps'
-import { DollarSign, Settings, Users, CreditCard, BookOpen, FileText, Gem, Map as MapIcon, Mail, Layout, Globe, Wallet, Tag, LayoutGrid, GraduationCap, UserRound, ShieldCheck, ContactRound, Link2, DatabaseBackup, LifeBuoy, Network, Package, BriefcaseBusiness, FolderKanban, Building2, CalendarDays, type LucideIcon } from 'lucide-react'
+import { DollarSign, Settings, Users, CreditCard, BookOpen, FileText, Gem, Map as MapIcon, Mail, Layout, Globe, Wallet, Tag, LayoutGrid, GraduationCap, UserRound, ShieldCheck, ContactRound, Link2, DatabaseBackup, LifeBuoy, Network, Package, BriefcaseBusiness, FolderKanban, Building2, CalendarDays, HardDrive, type LucideIcon } from 'lucide-react'
 import { YoutubeBrandIcon } from '@/components/icons/brands'
 import { recentActiveCourses } from '@/lib/wi300/catalog'
 import { canTeach, isContentTool, wi300ToolName, pendingCourseLabel, toolGroup, toolGroups, type PersonalTool } from '@/lib/wi300/personal-space'
@@ -29,7 +29,7 @@ const box = 'rounded-2xl border border-brk-outline bg-white p-4 sm:p-5'
 const action = 'inline-flex min-h-11 items-center justify-center rounded-xl bg-brk-primary px-4 text-sm font-semibold text-white'
 
 // Dùng lại tên icon và mã màu mà màn công cụ gốc lưu trong database.
-const toolIcons: Record<string, LucideIcon> = { Package, BriefcaseBusiness, FolderKanban, Building2, CalendarDays, Youtube: YoutubeBrandIcon, DollarSign, Settings, Users, CreditCard, BookOpen, FileText, Gem, Map: MapIcon, Mail, Layout, Globe, Wallet, Tag, LayoutGrid, GraduationCap, UserRound, ShieldCheck, ContactRound, Link2, DatabaseBackup, LifeBuoy, Network }
+const toolIcons: Record<string, LucideIcon> = { Package, BriefcaseBusiness, FolderKanban, Building2, CalendarDays, HardDrive, Youtube: YoutubeBrandIcon, DollarSign, Settings, Users, CreditCard, BookOpen, FileText, Gem, Map: MapIcon, Mail, Layout, Globe, Wallet, Tag, LayoutGrid, GraduationCap, UserRound, ShieldCheck, ContactRound, Link2, DatabaseBackup, LifeBuoy, Network }
 const toolColors: Record<string, string> = {
   bgRed600: 'bg-red-600', bgRed700: 'bg-red-700', bgGray500: 'bg-gray-500',
   bgEmerald500: 'bg-emerald-500', bgIndigo500: 'bg-indigo-500', bgGreen500: 'bg-green-500',
