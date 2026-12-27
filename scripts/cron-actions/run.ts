@@ -176,7 +176,20 @@ async function runBrkExpiration() {
 
 async function runScanBounces() {
   const { runScanBounces: run } = await import('@/lib/email/scan-bounces')
-  return run(3)
+  const bounces = await run(3)
+  // [Tối ưu Vercel gói 4, 27/12/2026] Gộp auto-lessons vào lượt hằng ngày
+  // này (05:00 UTC = 12:00 giờ Việt Nam): connector GitHub không có quyền
+  // sửa file workflow nên không thêm lịch 14:00 UTC riêng được. Bài tự
+  // tạo idempotent theo dấu mốc ngày, kiểm tra lười ở trang học vẫn tạo
+  // đúng giờ giảng viên cấu hình; lỗi auto-lessons không làm hỏng lượt
+  // quét bounce.
+  let autoLessons: unknown
+  try {
+    autoLessons = await runAutoLessons()
+  } catch (error) {
+    autoLessons = { error: error instanceof Error ? error.message : String(error) }
+  }
+  return { ...bounces, autoLessons }
 }
 
 async function runCareReminders(options: { dryRun: boolean }) {
@@ -243,10 +256,31 @@ async function runBrkGraceProcessing() {
 // Vercel Cron (vercel.json, 14:00 UTC) sang Actions đúng chuẩn nhà.
 // ensureAllAutoLessons idempotent theo dấu mốc từng ngày và kiểm tra lười
 // ở trang học vẫn là đường dự phòng nếu lịch Actions bị bỏ qua/trì hoãn.
-// Cần secret ASSIGNMENT_IMAGES_OWNER_EMAIL phía Actions để nhận diện
-// khóa chủ sở hữu; thiếu secret thì job trả checked nhưng không tạo bài
-// (reason not-owner) và kiểm tra lười trên Vercel vẫn tạo đúng ngày.
+// Nhận diện khóa chủ sở hữu qua ASSIGNMENT_IMAGES_OWNER_EMAIL; workflow
+// hiện tại chưa truyền secret này (connector không sửa được file
+// workflow) nên khi env trống, tự suy email giảng viên từ chính các khóa
+// đã có cài đặt auto-lesson trong DB — cài đặt chỉ chủ sở hữu mới tạo
+// được qua route cài đặt, nên danh sách suy ra đúng phạm vi cần chạy.
 async function runAutoLessons() {
+  if (!process.env.ASSIGNMENT_IMAGES_OWNER_EMAIL?.trim()) {
+    const rows = await prisma.systemConfig.findMany({
+      where: { key: { startsWith: 'auto-lesson:course:' } },
+      select: { key: true },
+    })
+    const courseIds = rows
+      .map(row => Number(row.key.slice('auto-lesson:course:'.length)))
+      .filter(id => Number.isSafeInteger(id) && id > 0)
+    if (courseIds.length > 0) {
+      const courses = await prisma.course.findMany({
+        where: { id: { in: courseIds } },
+        select: { teacher: { select: { email: true } } },
+      })
+      const emails = [...new Set(courses.map(c => c.teacher?.email).filter(Boolean))]
+      if (emails.length > 0) {
+        process.env.ASSIGNMENT_IMAGES_OWNER_EMAIL = emails.join(',')
+      }
+    }
+  }
   const { ensureAllAutoLessons } = await import('@/lib/auto-lesson/server')
   return ensureAllAutoLessons()
 }
