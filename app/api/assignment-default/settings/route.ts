@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { canManageCourse, getCourseAuthContext } from '@/lib/course/permissions'
-import { isAssignmentImagesOwnerCourse } from '@/lib/assignment-images/server'
+import { isLessonTimelineEnabledForCourse } from '@/lib/lesson-timeline/server'
 import {
     courseAssignmentDefaultOverview,
     lessonAssignmentDefaultKey,
@@ -35,7 +35,7 @@ async function requireManageOwnerCourse(courseId: number) {
     if (!canManageCourse(ctx, course.teacherId)) {
         return { error: 'Bạn không có quyền thao tác khóa học này' as const, status: 403 }
     }
-    if (!(await isAssignmentImagesOwnerCourse(courseId))) {
+    if (!(await isLessonTimelineEnabledForCourse(courseId))) {
         return { error: 'not-owner' as const, status: 403 }
     }
     return { error: null, status: 200 }

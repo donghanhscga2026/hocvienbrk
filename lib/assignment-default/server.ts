@@ -1,9 +1,7 @@
 import 'server-only'
 import prisma from '@/lib/prisma'
-import {
-    isAssignmentImagesOwnerCourse,
-    isOnAssignmentImageHost,
-} from '@/lib/assignment-images/server'
+import { isOnAssignmentImageHost } from '@/lib/assignment-images/server'
+import { isLessonTimelineEnabledForCourse } from '@/lib/lesson-timeline/server'
 import {
     isAutoLessonRevealed,
     parseAutoLessonSettings,
@@ -222,7 +220,7 @@ export async function studentAssignmentContentsForCourse(params: {
     lessonIds: string[]
 }): Promise<Record<string, string>> {
     if (!(await isOnAssignmentImageHost())) return {}
-    if (!(await isAssignmentImagesOwnerCourse(params.courseId))) return {}
+    if (!(await isLessonTimelineEnabledForCourse(params.courseId))) return {}
     const keys = [
         courseAssignmentDefaultKey(params.courseId),
         ...params.lessonIds.map(lessonAssignmentDefaultKey),

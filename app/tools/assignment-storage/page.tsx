@@ -38,6 +38,7 @@ interface AdminTeacher {
     role: string
     envOwner: boolean
     enabledByAdmin: boolean
+    timelineEnabled: boolean
     connected: boolean
     bucket: string | null
     region: string | null
@@ -169,6 +170,31 @@ export default function AssignmentStoragePage() {
             if (!response.ok) throw new Error(data?.error || 'Không cập nhật được.')
             setAdminTeachers(prev => prev?.map(item =>
                 item.id === teacher.id ? { ...item, enabledByAdmin: !teacher.enabledByAdmin } : item,
+            ) ?? prev)
+        } catch (toggleError: any) {
+            setError(toggleError.message)
+        } finally {
+            setBusy('')
+        }
+    }
+
+    async function toggleTimeline(teacher: AdminTeacher) {
+        setBusy(`teacher-${teacher.id}`)
+        setError('')
+        try {
+            const response = await fetch('/api/assignment-storage/admin', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    teacherId: teacher.id,
+                    action: 'timeline',
+                    enabled: !teacher.timelineEnabled,
+                }),
+            })
+            const data = await response.json().catch(() => null)
+            if (!response.ok) throw new Error(data?.error || 'Không cập nhật được.')
+            setAdminTeachers(prev => prev?.map(item =>
+                item.id === teacher.id ? { ...item, timelineEnabled: !teacher.timelineEnabled } : item,
             ) ?? prev)
         } catch (toggleError: any) {
             setError(toggleError.message)
@@ -378,10 +404,13 @@ export default function AssignmentStoragePage() {
 
                 {status?.isAdmin && adminTeachers && (
                     <section className="rounded-2xl border border-brk-outline bg-white p-5">
-                        <h2 className="text-base font-bold">Quản trị: mở tính năng kho ảnh cho giảng viên</h2>
+                        <h2 className="text-base font-bold">Quản trị: mở tính năng cho giảng viên</h2>
                         <p className="mt-1 text-xs leading-5 text-brk-muted">
-                            Bật cho ai thì người đó mới thấy màn hình này và nối kho riêng được, kể cả quản trị
-                            có đứng lớp dạy khóa. Tắt đi thì học viên không up thêm được, ảnh đã nộp vẫn xem được.
+                            Mỗi người có hai công tắc: kho ảnh nộp bài và lịch buổi học (khung lịch, tự tạo
+                            bài, bài tập mặc định, soạn trước trong tab Bài giảng của khóa người đó). Bật kho
+                            ảnh cho ai thì người đó mới nối kho riêng được; tắt kho ảnh thì học viên không up
+                            thêm được, ảnh đã nộp vẫn xem được. Tắt lịch buổi học thì tự tạo bài dừng và khung
+                            lịch ẩn đi, bài đã tạo và nội dung đã soạn giữ nguyên.
                         </p>
                         <p className="mt-2 text-xs font-semibold text-brk-muted">
                             Tổng {adminCounts.total} tài khoản · Đã bật {adminCounts.enabled} · Chưa bật {adminCounts.disabled} · Đã nối kho {adminCounts.connected}
@@ -425,10 +454,10 @@ export default function AssignmentStoragePage() {
                                                     : 'Chưa nối kho'}
                                         </p>
                                     </div>
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center justify-end gap-1.5">
                                         {teacher.envOwner ? (
                                             <span className="min-h-9 rounded-full bg-teal-50 px-3.5 py-2 text-xs font-bold text-teal-700">
-                                                Đã cấu hình sẵn
+                                                Đã cấu hình sẵn cả hai tính năng
                                             </span>
                                         ) : (<>
                                         {teacher.connected && (
@@ -445,15 +474,31 @@ export default function AssignmentStoragePage() {
                                             type="button"
                                             role="switch"
                                             aria-checked={teacher.enabledByAdmin}
+                                            aria-label={`Kho ảnh của ${teacher.name || teacher.email}`}
                                             onClick={() => toggleTeacher(teacher)}
                                             disabled={busy !== ''}
-                                            className={`min-h-9 rounded-full px-3.5 text-xs font-bold disabled:opacity-50 ${
+                                            className={`min-h-9 rounded-full px-3 text-xs font-bold disabled:opacity-50 ${
                                                 teacher.enabledByAdmin
                                                     ? 'bg-green-600 text-white'
                                                     : 'bg-gray-100 text-gray-500'
                                             }`}
                                         >
-                                            {teacher.enabledByAdmin ? 'Đang bật' : 'Đang tắt'}
+                                            Kho ảnh: {teacher.enabledByAdmin ? 'bật' : 'tắt'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="switch"
+                                            aria-checked={teacher.timelineEnabled}
+                                            aria-label={`Lịch buổi học của ${teacher.name || teacher.email}`}
+                                            onClick={() => toggleTimeline(teacher)}
+                                            disabled={busy !== ''}
+                                            className={`min-h-9 rounded-full px-3 text-xs font-bold disabled:opacity-50 ${
+                                                teacher.timelineEnabled
+                                                    ? 'bg-green-600 text-white'
+                                                    : 'bg-gray-100 text-gray-500'
+                                            }`}
+                                        >
+                                            Lịch buổi học: {teacher.timelineEnabled ? 'bật' : 'tắt'}
                                         </button>
                                         </>)}
                                     </div>

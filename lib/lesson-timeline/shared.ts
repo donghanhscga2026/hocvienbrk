@@ -239,3 +239,23 @@ export function projectTimeline(params: {
 
     return { sessions, queueProjection: [...queueProjection.values()] }
 }
+
+/**
+ * Cờ mở tính năng lịch buổi học cho từng giảng viên/admin, quản trị bật
+ * trong trang Kho ảnh nộp bài. Chủ sở hữu env luôn được dùng, không cần cờ.
+ */
+export interface LessonTimelineTeacherRecord {
+    enabledByAdmin: boolean
+}
+
+export function lessonTimelineTeacherConfigKey(teacherId: number): string {
+    return `lesson-timeline:teacher:${teacherId}`
+}
+
+export function parseLessonTimelineTeacherRecord(value: unknown): LessonTimelineTeacherRecord {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const record = value as Record<string, unknown>
+        return { enabledByAdmin: record.enabledByAdmin === true }
+    }
+    return { enabledByAdmin: false }
+}

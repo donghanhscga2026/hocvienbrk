@@ -9,6 +9,11 @@ import {
 } from '@/lib/assignment-storage/server'
 import { isOwnerTeacherEmail } from '@/lib/assignment-images/shared'
 import {
+    lessonTimelineTeacherConfigKey,
+    parseLessonTimelineTeacherRecord,
+    writeLessonTimelineTeacher,
+} from '@/lib/lesson-timeline/server'
+import {
     emptyTeacherStorageRecord,
     formatBytes,
     isStorageConnected,
@@ -44,10 +49,20 @@ export async function GET() {
         })
         const ownerEmails = assignmentImagesOwnerEmails()
         const rows = await prisma.systemConfig.findMany({
-            where: { key: { in: teachers.map(teacher => teacherStorageConfigKey(teacher.id)) } },
+            where: {
+                key: {
+                    in: teachers.flatMap(teacher => [
+                        teacherStorageConfigKey(teacher.id),
+                        lessonTimelineTeacherConfigKey(teacher.id),
+                    ]),
+                },
+            },
             select: { key: true, value: true },
         })
         const byKey = new Map(rows.map(row => [row.key, parseTeacherStorageRecord(row.value)]))
+        const timelineByKey = new Map(
+            rows.map(row => [row.key, parseLessonTimelineTeacherRecord(row.value)]),
+        )
         return NextResponse.json({
             teachers: teachers.map(teacher => {
                 const record = byKey.get(teacherStorageConfigKey(teacher.id))
@@ -61,6 +76,9 @@ export async function GET() {
                     // cần bật công tắc hay nối kho riêng.
                     envOwner: isOwnerTeacherEmail(teacher.email, ownerEmails),
                     enabledByAdmin: record.enabledByAdmin,
+                    timelineEnabled:
+                        timelineByKey.get(lessonTimelineTeacherConfigKey(teacher.id))
+                            ?.enabledByAdmin ?? false,
                     connected: isStorageConnected(record),
                     bucket: record.bucket ?? null,
                     region: record.region ?? null,
@@ -113,6 +131,12 @@ export async function POST(request: NextRequest) {
 
         if (typeof body?.enabled !== 'boolean') {
             return NextResponse.json({ error: 'Thiếu trạng thái bật/tắt.' }, { status: 400 })
+        }
+        // Công tắc thứ hai: lịch buổi học (khung lịch, tự tạo bài, bài tập
+        // mặc định, soạn trước) cho khóa của giảng viên này.
+        if (body?.action === 'timeline') {
+            await writeLessonTimelineTeacher(teacherId, { enabledByAdmin: body.enabled })
+            return NextResponse.json({ success: true, timelineEnabled: body.enabled })
         }
         await writeTeacherStorage(teacherId, { ...record, enabledByAdmin: body.enabled })
         return NextResponse.json({ success: true, enabledByAdmin: body.enabled })
