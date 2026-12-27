@@ -123,6 +123,7 @@ async function run() {
   const toolsApi = load('app/api/tools/route.ts', {
     '@/auth': { auth: async () => session }, '@/lib/prisma': { __esModule: true, default: { ...db, tool: { findMany: async () => [] } } },
     '@/lib/site-profile/deployment-runtime': { getCurrentDeploymentBrand: async () => brand }, '@/lib/wi300/project-service': service,
+    '@/lib/assignment-storage/server': { readTeacherStorage: async () => ({ enabledByAdmin: false }) },
   })
   const containsProject = async () => (await (await toolsApi.GET()).json()).tools.some(tool => tool.slug === 'wi-projects')
   session = null; assert.equal(await containsProject(), false)
