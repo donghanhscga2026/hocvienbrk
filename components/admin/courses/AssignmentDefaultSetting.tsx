@@ -84,7 +84,7 @@ function SegmentedControl<T extends string>({
                     aria-checked={value === option.value}
                     disabled={disabled}
                     onClick={() => onChange(option.value)}
-                    className={`min-h-9 rounded-full px-3.5 text-[13px] transition-colors disabled:opacity-60 ${value === option.value
+                    className={`min-h-9 rounded-full px-3.5 text-sm transition-colors disabled:opacity-60 ${value === option.value
                         ? 'bg-indigo-600 font-bold text-white shadow-sm'
                         : 'font-medium text-gray-500 hover:text-gray-800'
                         }`}
@@ -196,7 +196,7 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
     return (
         <section className="rounded-2xl border border-brk-outline bg-white px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-[15px] font-bold text-gray-900">
+                <h2 className="flex items-center gap-2 text-base font-bold text-gray-900">
                     <ClipboardList className="h-5 w-5 text-indigo-500" /> Nội dung bài tập mặc định
                     {saving && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
                 </h2>
@@ -205,7 +205,7 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
                         type="button"
                         aria-expanded={expanded}
                         onClick={() => setExpanded(!expanded)}
-                        className="min-h-9 rounded-full border border-gray-200 bg-gray-50 px-3.5 text-[13px] font-medium text-gray-700 transition-colors hover:bg-gray-100"
+                        className="min-h-9 rounded-full border border-gray-200 bg-gray-50 px-3.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
                     >
                         {expanded ? 'Thu gọn ▴' : 'Soạn nội dung ▾'}
                     </button>
@@ -225,7 +225,7 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
                 </div>
             </div>
             {!expanded && (
-                <p className="mt-1.5 truncate text-xs leading-5 text-gray-500">
+                <p className="mt-1.5 truncate text-sm leading-5 text-gray-500">
                     {enabled
                         ? `Đang bật, áp dụng cho ${applyingLessons}/${totalLessons} bài học.`
                         : 'Đang tắt, học viên chưa thấy nội dung bài tập mặc định.'}
@@ -237,7 +237,7 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
             )}
             {expanded && (
                 <>
-            <p className="mt-1.5 text-xs leading-5 text-gray-500">
+            <p className="mt-1.5 text-sm leading-5 text-gray-500">
                 Viết nội dung giao bài một lần cho cả khóa, học viên thấy phía trên form nộp bài ở mọi buổi.
                 Buổi nào khác thì bấm nút Bài tập trên dòng buổi đó để chỉnh riêng.
                 Học viên chỉ thấy nội dung này khi học trên giautoandien.io.vn.
@@ -253,7 +253,7 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
                 className="mt-2 w-full resize-y rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm leading-6 text-gray-800 outline-none focus:border-indigo-300 disabled:opacity-60"
             />
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-gray-500">
+                <p className="text-sm text-gray-500">
                     {enabled
                         ? `Đang áp dụng cho ${applyingLessons}/${totalLessons} bài học.`
                         : 'Đang tắt, học viên chưa thấy nội dung bài tập mặc định.'}
@@ -261,13 +261,13 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
                 </p>
                 <div className="flex items-center gap-2">
                     {savedTick && !dirty && (
-                        <span className="text-xs font-semibold text-green-600">Đã lưu</span>
+                        <span className="text-sm font-semibold text-green-600">Đã lưu</span>
                     )}
                     <button
                         type="button"
                         disabled={saving || !dirty}
                         onClick={handleSaveContent}
-                        className="min-h-9 rounded-full bg-indigo-600 px-4 text-[13px] font-bold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
+                        className="min-h-9 rounded-full bg-indigo-600 px-4 text-sm font-bold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
                     >
                         Lưu nội dung
                     </button>
@@ -275,7 +275,7 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
             </div>
                 </>
             )}
-            {error && <p className="mt-1 text-xs font-bold text-red-500">{error}</p>}
+            {error && <p className="mt-1 text-sm font-bold text-red-500">{error}</p>}
             {scopeDialogOpen && (
                 <div
                     className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
@@ -289,7 +289,7 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
                         onClick={event => event.stopPropagation()}
                     >
                         <div className="flex items-start justify-between gap-3">
-                            <h3 className="text-[15px] font-bold text-gray-900">
+                            <h3 className="text-base font-bold text-gray-900">
                                 Lưu nội dung bài tập mặc định
                             </h3>
                             <button
@@ -319,7 +319,7 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
                                     <span className="block text-sm font-bold text-gray-900">
                                         Từ buổi sau mới đổi
                                     </span>
-                                    <span className="mt-0.5 block text-[13px] leading-5 text-gray-600">
+                                    <span className="mt-0.5 block text-sm leading-5 text-gray-600">
                                         Buổi hôm nay và các buổi đã tạo giữ nội dung cũ.
                                         Buổi tạo tiếp theo dùng nội dung mới.
                                     </span>
@@ -338,20 +338,20 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
                                     <span className="block text-sm font-bold text-gray-900">
                                         Đổi luôn cả buổi hôm nay
                                     </span>
-                                    <span className="mt-0.5 block text-[13px] leading-5 text-gray-600">
+                                    <span className="mt-0.5 block text-sm leading-5 text-gray-600">
                                         Mọi buổi đang theo mặc định, kể cả hôm nay, hiện nội dung mới ngay.
                                         Bài đã nộp không bị ảnh hưởng.
                                     </span>
                                 </span>
                             </label>
                         </div>
-                        {error && <p className="mt-2 text-xs font-bold text-red-500">{error}</p>}
+                        {error && <p className="mt-2 text-sm font-bold text-red-500">{error}</p>}
                         <div className="mt-4 flex justify-end gap-2">
                             <button
                                 type="button"
                                 disabled={saving}
                                 onClick={() => setScopeDialogOpen(false)}
-                                className="min-h-10 rounded-full bg-gray-100 px-4 text-[13px] font-semibold text-gray-700 disabled:opacity-60"
+                                className="min-h-10 rounded-full bg-gray-100 px-4 text-sm font-semibold text-gray-700 disabled:opacity-60"
                             >
                                 Hủy
                             </button>
@@ -359,7 +359,7 @@ export function AssignmentDefaultCourseSetting({ courseId }: { courseId: number 
                                 type="button"
                                 disabled={saving}
                                 onClick={handleConfirmScope}
-                                className="flex min-h-10 items-center gap-2 rounded-full bg-indigo-600 px-4 text-[13px] font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
+                                className="flex min-h-10 items-center gap-2 rounded-full bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
                             >
                                 {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                                 Lưu nội dung
@@ -454,14 +454,14 @@ export function AssignmentDefaultLessonButton({
             <button
                 type="button"
                 onClick={openDialog}
-                className="flex min-h-11 items-center gap-2 rounded-xl bg-orange-50 px-3 text-xs font-semibold text-orange-700"
+                className="flex min-h-11 items-center gap-2 rounded-xl bg-orange-50 px-3 text-sm font-semibold text-orange-700"
             >
                 <ClipboardList className="h-4 w-4" /> Bài tập
                 {overrideMode === 'custom' && (
-                    <span className="rounded-full bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold">riêng</span>
+                    <span className="rounded-full bg-orange-100 px-1.5 py-0.5 text-[12px] font-bold">riêng</span>
                 )}
                 {overrideMode === 'none' && (
-                    <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-500">tắt</span>
+                    <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[12px] font-bold text-gray-500">tắt</span>
                 )}
             </button>
             {open && (
@@ -477,7 +477,7 @@ export function AssignmentDefaultLessonButton({
                         onClick={event => event.stopPropagation()}
                     >
                         <div className="flex items-start justify-between gap-3">
-                            <h3 className="text-[15px] font-bold text-gray-900">
+                            <h3 className="text-base font-bold text-gray-900">
                                 Bài tập — {lessonTitle}
                             </h3>
                             <button
@@ -524,7 +524,7 @@ export function AssignmentDefaultLessonButton({
                                             aria-label="Nội dung bài tập riêng cho bài học này"
                                             className="mt-3 w-full resize-y rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm leading-6 text-gray-800 outline-none focus:border-indigo-300 disabled:opacity-60"
                                         />
-                                        <p className="mt-1 text-xs text-gray-500">
+                                        <p className="mt-1 text-sm text-gray-500">
                                             {frozenFromDefault
                                                 ? 'Buổi này đang giữ nội dung mặc định cũ từ lần sửa nội dung chung trước. Sửa và lưu ở đây sẽ thành nội dung riêng của buổi này.'
                                                 : 'Ô soạn đã chép sẵn nội dung mặc định của khóa để sửa thêm. Nội dung riêng giữ nguyên kể cả khi nội dung chung thay đổi.'}
@@ -537,13 +537,13 @@ export function AssignmentDefaultLessonButton({
                                         Buổi này không hiện khối bài tập cho học viên, kể cả khi khóa đang bật nội dung mặc định.
                                     </p>
                                 )}
-                                {error && <p className="mt-2 text-xs font-bold text-red-500">{error}</p>}
+                                {error && <p className="mt-2 text-sm font-bold text-red-500">{error}</p>}
                                 <div className="mt-4 flex justify-end gap-2">
                                     <button
                                         type="button"
                                         disabled={saving}
                                         onClick={() => setOpen(false)}
-                                        className="min-h-10 rounded-full bg-gray-100 px-4 text-[13px] font-semibold text-gray-700 disabled:opacity-60"
+                                        className="min-h-10 rounded-full bg-gray-100 px-4 text-sm font-semibold text-gray-700 disabled:opacity-60"
                                     >
                                         Hủy
                                     </button>
@@ -551,7 +551,7 @@ export function AssignmentDefaultLessonButton({
                                         type="button"
                                         disabled={saving}
                                         onClick={handleSave}
-                                        className="flex min-h-10 items-center gap-2 rounded-full bg-indigo-600 px-4 text-[13px] font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
+                                        className="flex min-h-10 items-center gap-2 rounded-full bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
                                     >
                                         {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                                         Lưu bài tập

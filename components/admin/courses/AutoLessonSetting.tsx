@@ -139,12 +139,12 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
 
     const inputClass =
         'min-h-9 rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-indigo-300 disabled:opacity-60'
-    const labelClass = 'block text-xs font-semibold text-gray-600'
+    const labelClass = 'block text-sm font-semibold text-gray-600'
 
     return (
         <section className="rounded-2xl border border-brk-outline bg-white px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-[15px] font-bold text-gray-900">
+                <h2 className="flex items-center gap-2 text-base font-bold text-gray-900">
                     <CalendarClock className="h-5 w-5 text-indigo-500" /> Tự tạo bài giảng mỗi ngày
                     {saving && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
                 </h2>
@@ -153,7 +153,7 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
                         type="button"
                         aria-expanded={expanded}
                         onClick={() => setExpanded(!expanded)}
-                        className="min-h-9 rounded-full border border-gray-200 bg-gray-50 px-3.5 text-[13px] font-medium text-gray-700 transition-colors hover:bg-gray-100"
+                        className="min-h-9 rounded-full border border-gray-200 bg-gray-50 px-3.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
                     >
                         {expanded ? 'Thu gọn ▴' : 'Cài đặt lịch ▾'}
                     </button>
@@ -173,7 +173,7 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
                 </div>
             </div>
             {!expanded && (
-                <p className="mt-1.5 text-xs leading-5 text-gray-500">
+                <p className="mt-1.5 text-sm leading-5 text-gray-500">
                     {statusLine(settings, status)}
                     {savedTick && (
                         <span className="ml-1 font-semibold text-green-600">Đã lưu</span>
@@ -182,7 +182,7 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
             )}
             {expanded && (
                 <>
-                    <p className="mt-1.5 text-xs leading-5 text-gray-500">
+                    <p className="mt-1.5 text-sm leading-5 text-gray-500">
                         Hệ thống tự tạo một bài giảng cho mỗi ngày học, gắn sẵn nội dung bài tập
                         mặc định và mục up ảnh theo cài đặt của khóa. Bài ẩn với học viên đến giờ
                         hiện bài mới mở. Thay đổi cài đặt áp dụng từ bài tạo tiếp theo, bài đã tạo
@@ -201,7 +201,7 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
                                 onChange={event => update({ createTime: event.target.value })}
                                 className={`${inputClass} mt-1 w-full`}
                             />
-                            <p className="mt-1 text-[11px] leading-4 text-gray-400">
+                            <p className="mt-1 text-[12.5px] leading-4 text-gray-400">
                                 Buổi tối là tạo bài cho ngày mai, buổi sáng là tạo bài cho chính hôm đó.
                             </p>
                         </div>
@@ -244,7 +244,7 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
                                 onChange={event => update({ titleTemplate: event.target.value })}
                                 className={`${inputClass} mt-1 w-full`}
                             />
-                            <p className="mt-1 text-[11px] leading-4 text-gray-400">
+                            <p className="mt-1 text-[12.5px] leading-4 text-gray-400">
                                 {'{dd/MM}'} ngày/tháng, {'{yyyy}'} năm. Sửa tiêu đề từng bài sau thoải mái.
                             </p>
                         </div>
@@ -268,7 +268,7 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
                                         aria-checked={settings.endMode === option.value}
                                         disabled={saving}
                                         onClick={() => update({ endMode: option.value })}
-                                        className={`min-h-9 rounded-full px-3.5 text-[13px] transition-colors disabled:opacity-60 ${settings.endMode === option.value
+                                        className={`min-h-9 rounded-full px-3.5 text-sm transition-colors disabled:opacity-60 ${settings.endMode === option.value
                                             ? 'bg-indigo-600 font-bold text-white shadow-sm'
                                             : 'font-medium text-gray-500 hover:text-gray-800'
                                             }`}
@@ -325,7 +325,7 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
                                         aria-pressed={settings.weekdays.includes(day)}
                                         disabled={saving}
                                         onClick={() => toggleWeekday(day)}
-                                        className={`min-h-9 min-w-9 rounded-full px-2 text-[13px] transition-colors disabled:opacity-60 ${settings.weekdays.includes(day)
+                                        className={`min-h-9 min-w-9 rounded-full px-2 text-sm transition-colors disabled:opacity-60 ${settings.weekdays.includes(day)
                                             ? 'bg-indigo-600 font-bold text-white'
                                             : 'bg-gray-100 font-medium text-gray-500 hover:text-gray-800'
                                             }`}
@@ -344,7 +344,7 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
                             onChange={event => update({ requireAssignment: event.target.checked })}
                             className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600 disabled:opacity-60"
                         />
-                        <span className="text-[13px] leading-5 text-gray-700">
+                        <span className="text-sm leading-5 text-gray-700">
                             <span className="font-semibold">Bài tập bắt buộc</span>
                             <span className="text-gray-500">
                                 {' '}— học viên phải hoàn thành bài tập mới chuyển được bài mới.
@@ -353,7 +353,7 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
                         </span>
                     </label>
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs leading-5 text-gray-500">
+                        <p className="text-sm leading-5 text-gray-500">
                             {statusLine(settings, status)}
                         </p>
                         <div className="flex items-center gap-2">
@@ -362,13 +362,13 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
                                     type="button"
                                     disabled={saving}
                                     onClick={handlePauseToggle}
-                                    className="min-h-9 rounded-full border border-gray-200 bg-gray-50 px-4 text-[13px] font-semibold text-gray-700 transition-colors hover:bg-gray-100 disabled:opacity-60"
+                                    className="min-h-9 rounded-full border border-gray-200 bg-gray-50 px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-100 disabled:opacity-60"
                                 >
                                     {settings.paused ? 'Chạy lại lịch' : 'Tạm dừng lịch'}
                                 </button>
                             )}
                             {savedTick && (
-                                <span className="text-xs font-semibold text-green-600">Đã lưu</span>
+                                <span className="text-sm font-semibold text-green-600">Đã lưu</span>
                             )}
                             <button
                                 type="button"
@@ -376,7 +376,7 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
                                 onClick={async () => {
                                     if (await persist(settings)) setExpanded(false)
                                 }}
-                                className="min-h-9 rounded-full bg-indigo-600 px-4 text-[13px] font-bold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
+                                className="min-h-9 rounded-full bg-indigo-600 px-4 text-sm font-bold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
                             >
                                 Lưu cài đặt
                             </button>
@@ -384,7 +384,7 @@ export function AutoLessonCourseSetting({ courseId }: { courseId: number }) {
                     </div>
                 </>
             )}
-            {error && <p className="mt-1 text-xs font-bold text-red-500">{error}</p>}
+            {error && <p className="mt-1 text-sm font-bold text-red-500">{error}</p>}
         </section>
     )
 }
