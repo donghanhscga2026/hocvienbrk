@@ -26,10 +26,8 @@ import { LessonEditModal } from '@/components/admin/courses/LessonEditModal'
 import { AddLessonModal } from '@/components/admin/courses/AddLessonModal'
 
 import { LessonAnnouncementModal } from '@/components/admin/courses/LessonAnnouncementModal'
-import { AssignmentImagesCourseSetting } from '@/components/admin/courses/AssignmentImagesSetting'
-import { AssignmentDefaultCourseSetting, AssignmentDefaultLessonButton } from '@/components/admin/courses/AssignmentDefaultSetting'
-import { AutoLessonCourseSetting } from '@/components/admin/courses/AutoLessonSetting'
-import { AssignmentPreparedCourseSetting } from '@/components/admin/courses/AssignmentPreparedSetting'
+import { AssignmentDefaultLessonButton } from '@/components/admin/courses/AssignmentDefaultSetting'
+import { LessonTimelineFrame } from '@/components/admin/courses/LessonTimelineFrame'
 
 function isValidDateFormat(str: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(str)
@@ -1038,10 +1036,7 @@ function CreateCourseContent() {
 
                 {isEditMode && activeTab === 'lessons' && (
                     <div className="space-y-4">
-                        <AssignmentImagesCourseSetting courseId={Number(courseId)} />
-                        <AssignmentDefaultCourseSetting courseId={Number(courseId)} />
-                        <AutoLessonCourseSetting courseId={Number(courseId)} />
-                        <AssignmentPreparedCourseSetting courseId={Number(courseId)} />
+                        <LessonTimelineFrame courseId={Number(courseId)} />
                         <div className="flex flex-wrap justify-between items-center gap-2">
                             <h2 className="text-lg font-black text-gray-900 flex items-center gap-2 px-2 uppercase tracking-tight">
                                 <List className="w-5 h-5 text-indigo-500" /> Bài giảng ({lessons.length})
