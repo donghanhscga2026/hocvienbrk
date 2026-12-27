@@ -60,12 +60,17 @@ export async function applyPickedPreparedEntry(params: {
     nextSettings: PreparedAssignmentSettings
 }): Promise<void> {
     try {
-        const key = lessonAssignmentDefaultKey(params.lessonId)
-        await prisma.systemConfig.upsert({
-            where: { key },
-            create: { key, value: { mode: 'custom', content: params.picked.content } },
-            update: { value: { mode: 'custom', content: params.picked.content } },
-        })
+        // Bài soạn trước chỉ có tiêu đề/video/nội dung bài giảng mà không
+        // có bài tập thì buổi đó dùng bài tập mặc định của khóa như thường,
+        // không ghi nội dung riêng rỗng.
+        if (params.picked.content.trim()) {
+            const key = lessonAssignmentDefaultKey(params.lessonId)
+            await prisma.systemConfig.upsert({
+                where: { key },
+                create: { key, value: { mode: 'custom', content: params.picked.content } },
+                update: { value: { mode: 'custom', content: params.picked.content } },
+            })
+        }
         await writePreparedSettings(params.courseId, params.nextSettings)
     } catch (error) {
         console.error(

@@ -52,7 +52,7 @@ export async function readAutoLessonSettings(
     return parseAutoLessonSettings(row?.value)
 }
 
-async function readAutoLessonMarkers(
+export async function readAutoLessonMarkers(
     courseId: number,
 ): Promise<{ date: string; lessonId: string }[]> {
     const prefix = autoLessonMarkerPrefix(courseId)
@@ -137,8 +137,8 @@ export async function ensureAutoLessonForCourse(
                     title,
                     order: (maxOrder._max.order ?? 0) + 1 + attempt,
                     isDailyChallenge: settings.requireAssignment === true,
-                    videoUrl: null,
-                    content: null,
+                    videoUrl: prepared.picked?.videoUrl?.trim() || null,
+                    content: prepared.picked?.lessonContent?.trim() || null,
                 },
                 select: { id: true },
             })

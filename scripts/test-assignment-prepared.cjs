@@ -92,7 +92,9 @@ const parsed = shared.parsePreparedSettings({
     },
     queueMode: 'consume',
 })
-assert.deepEqual(parsed.queue, [{ id: 'x', title: 'Tiêu đề', content: 'Nội dung' }])
+assert.deepEqual(parsed.queue, [{
+    id: 'x', title: 'Tiêu đề', content: 'Nội dung', videoUrl: '', lessonContent: '',
+}])
 assert.deepEqual(Object.keys(parsed.byDate), ['2026-12-28'])
 assert.equal(parsed.queueMode, 'consume')
 
@@ -129,5 +131,51 @@ assert.equal(
 assert.equal(shared.isValidPreparedDate('2026-12-28'), true)
 assert.equal(shared.isValidPreparedDate('2026-02-29'), false)
 assert.equal(shared.isValidPreparedDate('28/12/2026'), false)
+
+// Soạn trước cả bài giảng: video + nội dung bài giảng tùy chọn, bài tập
+// để trống vẫn hợp lệ và picked mang đủ trường cho đường tự tạo bài
+const fullEntry = {
+    queue: [{
+        id: 'v',
+        title: 'Buổi video',
+        content: '',
+        videoUrl: 'https://www.youtube.com/watch?v=abc',
+        lessonContent: 'Nội dung bài giảng',
+    }],
+    byDate: {},
+    queueMode: 'consume',
+}
+assert.equal(shared.validatePreparedSettings(fullEntry).ok, true)
+result = shared.pickPreparedForDate(fullEntry, '2026-12-29')
+assert.equal(result.picked.videoUrl, 'https://www.youtube.com/watch?v=abc')
+assert.equal(result.picked.lessonContent, 'Nội dung bài giảng')
+assert.equal(result.picked.content, '')
+// Chỉ soạn bài tập như trước vẫn hợp lệ; link video sai dạng bị chặn;
+// bài trống mọi trường bị chặn
+assert.equal(shared.validatePreparedSettings(base).ok, true)
+assert.equal(
+    shared.validatePreparedSettings({
+        queue: [{ id: 'a', title: '', content: '', videoUrl: 'youtube.com/x', lessonContent: '' }],
+        byDate: {},
+        queueMode: 'keep',
+    }).ok,
+    false,
+)
+assert.equal(
+    shared.validatePreparedSettings({
+        queue: [{ id: 'a', title: '', content: '', videoUrl: '', lessonContent: '' }],
+        byDate: {},
+        queueMode: 'keep',
+    }).ok,
+    false,
+)
+// Dữ liệu cũ chưa có videoUrl/lessonContent đọc thành chuỗi rỗng
+const legacy = shared.parsePreparedSettings({
+    queue: [{ id: 'old', title: '', content: 'Bài cũ' }],
+    byDate: { '2026-12-30': { title: 'Cũ', content: 'Bài ngày cũ' } },
+    queueMode: 'keep',
+})
+assert.equal(legacy.queue[0].videoUrl, '')
+assert.equal(legacy.byDate['2026-12-30'].lessonContent, '')
 
 console.log('test-assignment-prepared: ok')
