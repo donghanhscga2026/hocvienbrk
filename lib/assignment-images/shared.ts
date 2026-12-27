@@ -14,6 +14,10 @@ export interface AssignmentImage {
     key: string
     visibility: AssignmentImageVisibility
     uploadedAt: string
+    /** Dung lượng sau nén (byte), để ước tính dung lượng kho của giảng viên. */
+    sizeBytes?: number
+    /** Kho chứa ảnh: 'env' (chủ sở hữu) hoặc 'teacher:<id>'. */
+    storageId?: string
 }
 
 export const ASSIGNMENT_IMAGE_MAX_COUNT = 5
@@ -123,12 +127,18 @@ export function parseStoredImages(assignment: unknown): AssignmentImage[] {
     const result: AssignmentImage[] = []
     for (const item of images) {
         if (item == null || typeof item !== 'object') continue
-        const { key, visibility, uploadedAt } = item as Record<string, unknown>
+        const { key, visibility, uploadedAt, sizeBytes, storageId } = item as Record<string, unknown>
         if (typeof key !== 'string' || parseAssignmentImageKey(key) == null) continue
         result.push({
             key,
             visibility: visibility === 'private' ? 'private' : 'class',
             uploadedAt: typeof uploadedAt === 'string' ? uploadedAt : '',
+            ...(typeof sizeBytes === 'number' && Number.isFinite(sizeBytes) && sizeBytes > 0
+                ? { sizeBytes: Math.floor(sizeBytes) }
+                : {}),
+            ...(typeof storageId === 'string' && /^(env|teacher:\d+)$/.test(storageId)
+                ? { storageId }
+                : {}),
         })
     }
     return result
@@ -137,6 +147,8 @@ export function parseStoredImages(assignment: unknown): AssignmentImage[] {
 export interface SubmittedImageInput {
     key: string
     visibility: AssignmentImageVisibility
+    sizeBytes?: number
+    storageId?: string
 }
 
 export type ValidateSubmittedImagesResult =
@@ -177,7 +189,7 @@ export function validateSubmittedImages(params: {
         if (item == null || typeof item !== 'object') {
             return { ok: false, message: 'Danh sách ảnh nộp không hợp lệ.' }
         }
-        const { key, visibility } = item as Record<string, unknown>
+        const { key, visibility, sizeBytes, storageId } = item as Record<string, unknown>
         if (typeof key !== 'string' || !isKeyForSubmission(key, { courseId, lessonId, userId })) {
             return { ok: false, message: 'Ảnh nộp không thuộc bài học này.' }
         }
@@ -186,7 +198,19 @@ export function validateSubmittedImages(params: {
         }
         if (seen.has(key)) continue
         seen.add(key)
-        images.push({ key, visibility })
+        images.push({
+            key,
+            visibility,
+            ...(typeof sizeBytes === 'number' &&
+            Number.isFinite(sizeBytes) &&
+            sizeBytes > 0 &&
+            sizeBytes <= ASSIGNMENT_IMAGE_MAX_BYTES
+                ? { sizeBytes: Math.floor(sizeBytes) }
+                : {}),
+            ...(typeof storageId === 'string' && /^(env|teacher:\d+)$/.test(storageId)
+                ? { storageId }
+                : {}),
+        })
     }
     if (mode === 'required' && images.length === 0) {
         return { ok: false, message: 'Bài này bắt buộc nộp kèm ít nhất 1 ảnh minh chứng.' }
@@ -204,11 +228,18 @@ export function stampSubmittedImages(
     nowIso: string,
 ): AssignmentImage[] {
     const previousByKey = new Map(previous.map(image => [image.key, image]))
-    return images.map(image => ({
-        key: image.key,
-        visibility: image.visibility,
-        uploadedAt: previousByKey.get(image.key)?.uploadedAt || nowIso,
-    }))
+    return images.map(image => {
+        const previous = previousByKey.get(image.key)
+        const sizeBytes = previous?.sizeBytes ?? image.sizeBytes
+        const storageId = previous?.storageId ?? image.storageId
+        return {
+            key: image.key,
+            visibility: image.visibility,
+            uploadedAt: previous?.uploadedAt || nowIso,
+            ...(sizeBytes != null ? { sizeBytes } : {}),
+            ...(storageId != null ? { storageId } : {}),
+        }
+    })
 }
 
 /** Khóa ảnh có trước đây nhưng lần nộp này đã gỡ — cần xóa file thật khỏi kho. */

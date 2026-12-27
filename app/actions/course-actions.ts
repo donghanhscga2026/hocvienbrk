@@ -33,10 +33,13 @@ import {
 } from '@/lib/assignment-images/shared'
 import {
     assignmentImagesActiveForStudent,
-    assignmentImagesOwnerEmails,
     deleteAssignmentImageObjects,
     effectiveImageMode,
 } from '@/lib/assignment-images/server'
+import {
+    adjustTeacherStorageCounters,
+    resolveCourseStorage,
+} from '@/lib/assignment-storage/server'
 
 /**
  * Đăng ký khóa học mới
@@ -839,15 +842,17 @@ export async function submitAssignmentAction({
             }
         }
 
-        // 2b. Ảnh minh chứng nộp kèm (chỉ khóa của chủ sở hữu trên
-        // giautoandien, xem lib/assignment-images). Chưa cấu hình chủ sở hữu
-        // thì bỏ qua hoàn toàn, không thêm truy vấn nào vào đường nộp bài.
-        // Khi tính năng không mở ở yêu cầu này (khác tên miền, chưa cấu hình
-        // kho) thì giữ nguyên ảnh đã nộp trước đó, không chặn nộp bài và
-        // không xóa ảnh của học viên.
+        // 2b. Ảnh minh chứng nộp kèm (khóa có kho ảnh trên giautoandien:
+        // kho env của chủ sở hữu hoặc kho riêng của giảng viên, xem
+        // lib/assignment-images + lib/assignment-storage). Khi tính năng
+        // không mở ở yêu cầu này (khác tên miền, chưa cấu hình kho) thì giữ
+        // nguyên ảnh đã nộp trước đó, không chặn nộp bài và không xóa ảnh
+        // của học viên.
         let finalImages: AssignmentImage[] | null = null
         let removedKeys: string[] = []
-        if (assignmentImagesOwnerEmails().length > 0) {
+        let addedImages: AssignmentImage[] = []
+        let removedImages: AssignmentImage[] = []
+        {
             const previousProgress = await prisma.lessonProgress.findUnique({
                 where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
                 select: { assignment: true }
@@ -859,7 +864,7 @@ export async function submitAssignmentAction({
                     finalImages = null
                 } else {
                     const validated = validateSubmittedImages({
-                        input: images ?? previousImages.map(({ key, visibility }) => ({ key, visibility })),
+                        input: images ?? previousImages.map(({ key, visibility, sizeBytes, storageId }) => ({ key, visibility, sizeBytes, storageId })),
                         mode,
                         courseId: lesson.courseId,
                         lessonId,
@@ -868,6 +873,10 @@ export async function submitAssignmentAction({
                     if (!validated.ok) return { success: false, message: validated.message }
                     finalImages = stampSubmittedImages(validated.images, previousImages, now.toISOString())
                     removedKeys = removedImageKeys(previousImages, validated.images)
+                    const previousKeys = new Set(previousImages.map(image => image.key))
+                    const finalKeys = new Set(finalImages.map(image => image.key))
+                    addedImages = finalImages.filter(image => !previousKeys.has(image.key))
+                    removedImages = previousImages.filter(image => !finalKeys.has(image.key))
                 }
             } else if (previousImages.length > 0) {
                 finalImages = previousImages
@@ -963,9 +972,21 @@ export async function submitAssignmentAction({
 
         // Ảnh học viên đã gỡ khỏi bài nộp thì xóa file thật khỏi kho lưu trữ
         // sau khi lưu thành công — chạy nền, không chặn phản hồi nộp bài.
-        if (removedKeys.length > 0) {
+        // Bộ đếm dung lượng kho của giảng viên cũng cập nhật ở đây.
+        if (removedKeys.length > 0 || addedImages.length > 0) {
+            const courseIdForImages = lesson.courseId
             after(async () => {
-                await deleteAssignmentImageObjects(removedKeys)
+                if (removedKeys.length > 0) {
+                    await deleteAssignmentImageObjects(removedKeys, courseIdForImages)
+                }
+                const storage = await resolveCourseStorage(courseIdForImages, { forView: true })
+                if (storage?.source === 'teacher') {
+                    await adjustTeacherStorageCounters({
+                        teacherId: storage.teacherId,
+                        added: addedImages,
+                        removed: removedImages,
+                    })
+                }
             })
         }
 
@@ -1006,7 +1027,7 @@ export async function saveAssignmentDraftAction({
         // Lưu nháp không được làm mất ảnh minh chứng đã nộp trước đó — nháp
         // chỉ chứa phần chữ/link/hỗ trợ, ảnh chỉ thay đổi khi bấm nộp bài.
         let draftAssignment: Record<string, unknown> = { reflection, links: validLinks, supports }
-        if (assignmentImagesOwnerEmails().length > 0) {
+        {
             const existing = await prisma.lessonProgress.findUnique({
                 where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
                 select: { assignment: true }

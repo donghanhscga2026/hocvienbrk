@@ -5,9 +5,9 @@ import prisma from '@/lib/prisma'
 import { putB2Object } from '@/lib/assignment-images/b2'
 import {
     assignmentImagesActiveForStudent,
-    assignmentImagesB2Config,
     effectiveImageMode,
 } from '@/lib/assignment-images/server'
+import { resolveCourseStorage } from '@/lib/assignment-storage/server'
 import {
     ASSIGNMENT_IMAGE_CONTENT_TYPES,
     ASSIGNMENT_IMAGE_MAX_BYTES,
@@ -32,11 +32,6 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Phiên đăng nhập không hợp lệ.' }, { status: 401 })
         }
 
-        const config = assignmentImagesB2Config()
-        if (!config) {
-            return NextResponse.json({ error: 'Chưa cấu hình kho lưu trữ ảnh.' }, { status: 503 })
-        }
-
         const formData = await request.formData()
         const file = formData.get('file') as File | null
         const courseId = Number(formData.get('courseId'))
@@ -44,6 +39,14 @@ export async function POST(request: NextRequest) {
         if (!file || !Number.isSafeInteger(courseId) || courseId <= 0 || !lessonId) {
             return NextResponse.json({ error: 'Thiếu thông tin ảnh nộp.' }, { status: 400 })
         }
+
+        // Kho chứa ảnh theo giảng viên phụ trách khóa: kho env của chủ sở
+        // hữu hoặc kho riêng của giảng viên đã được quản trị bật tính năng.
+        const storage = await resolveCourseStorage(courseId)
+        if (!storage) {
+            return NextResponse.json({ error: 'Chưa cấu hình kho lưu trữ ảnh.' }, { status: 503 })
+        }
+        const config = storage.config
 
         const extension = ASSIGNMENT_IMAGE_CONTENT_TYPES[file.type]
         if (!extension) {
@@ -103,7 +106,7 @@ export async function POST(request: NextRequest) {
         const body = Buffer.from(await file.arrayBuffer())
         await putB2Object({ config, key, body, contentType: file.type })
 
-        return NextResponse.json({ key })
+        return NextResponse.json({ key, sizeBytes: file.size, storageId: storage.storageId })
     } catch (error: any) {
         console.error('[ASSIGNMENT-IMAGES] Lỗi tải ảnh nộp bài:', error)
         return NextResponse.json(

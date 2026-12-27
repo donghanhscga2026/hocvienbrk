@@ -1,0 +1,408 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { CheckCircle2, HardDrive, Loader2, XCircle } from 'lucide-react'
+import ManagementWorkspace from '@/components/layout/ManagementWorkspace'
+import { B2_REGIONS } from '@/lib/assignment-storage/shared'
+
+/**
+ * Màn hình cấu hình kho ảnh riêng của giảng viên (Backblaze B2). Chỉ hiện
+ * khi quản trị đã bật tính năng cho tài khoản. Mã khóa dán vào chỉ gửi lên
+ * máy chủ để kiểm tra và lưu dạng mã hóa, không hiện lại sau khi lưu.
+ */
+
+interface TeacherStatus {
+    enabledByAdmin: boolean
+    connected: boolean
+    bucket: string | null
+    region: string | null
+    keyIdMasked: string | null
+    connectedAt: string | null
+    imageCount: number
+    totalSizeLabel: string
+    canDisconnect: boolean
+    isAdmin: boolean
+}
+
+interface ConnectionStep {
+    id: string
+    label: string
+    ok: boolean
+    message: string
+}
+
+interface AdminTeacher {
+    id: number
+    name: string | null
+    email: string | null
+    enabledByAdmin: boolean
+    connected: boolean
+    bucket: string | null
+    region: string | null
+    imageCount: number
+    totalSizeLabel: string
+}
+
+const fieldClass = 'mt-1.5 min-h-11 w-full rounded-xl border border-brk-outline bg-white px-3 py-2 text-sm'
+
+export default function AssignmentStoragePage() {
+    const [status, setStatus] = useState<TeacherStatus | null>(null)
+    const [loading, setLoading] = useState(true)
+    const [form, setForm] = useState({ bucket: '', region: 'us-west-004', keyId: '', applicationKey: '' })
+    const [steps, setSteps] = useState<ConnectionStep[] | null>(null)
+    const [testedOk, setTestedOk] = useState(false)
+    const [busy, setBusy] = useState('')
+    const [message, setMessage] = useState('')
+    const [error, setError] = useState('')
+    const [adminTeachers, setAdminTeachers] = useState<AdminTeacher[] | null>(null)
+
+    const loadStatus = useCallback(async () => {
+        try {
+            const response = await fetch('/api/assignment-storage')
+            const data = await response.json().catch(() => null)
+            if (!response.ok) throw new Error(data?.error || 'Không đọc được cấu hình kho ảnh.')
+            setStatus(data)
+            if (data.bucket) {
+                setForm(prev => ({ ...prev, bucket: data.bucket, region: data.region || prev.region }))
+            }
+            if (data.isAdmin) {
+                const adminResponse = await fetch('/api/assignment-storage/admin')
+                const adminData = await adminResponse.json().catch(() => null)
+                if (adminResponse.ok) setAdminTeachers(adminData.teachers)
+            }
+        } catch (loadError: any) {
+            setError(loadError.message)
+        } finally {
+            setLoading(false)
+        }
+    }, [])
+
+    useEffect(() => { loadStatus() }, [loadStatus])
+
+    const updateForm = (patch: Partial<typeof form>) => {
+        setForm(prev => ({ ...prev, ...patch }))
+        setTestedOk(false)
+        setSteps(null)
+    }
+
+    async function testConnection() {
+        setBusy('test')
+        setError('')
+        setMessage('')
+        try {
+            const response = await fetch('/api/assignment-storage', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(form),
+            })
+            const data = await response.json().catch(() => null)
+            if (!response.ok) throw new Error(data?.error || 'Không kiểm tra được kết nối.')
+            setSteps(data.steps)
+            setTestedOk(!!data.ok)
+            if (data.ok) setMessage('Kết nối đạt cả 4 kiểm tra. Bấm lưu để hoàn tất.')
+        } catch (testError: any) {
+            setError(testError.message)
+        } finally {
+            setBusy('')
+        }
+    }
+
+    async function saveConnection() {
+        setBusy('save')
+        setError('')
+        setMessage('')
+        try {
+            const response = await fetch('/api/assignment-storage', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(form),
+            })
+            const data = await response.json().catch(() => null)
+            if (!response.ok) {
+                if (data?.steps) setSteps(data.steps)
+                throw new Error(data?.error || 'Không lưu được cấu hình kho ảnh.')
+            }
+            setForm(prev => ({ ...prev, keyId: '', applicationKey: '' }))
+            setTestedOk(false)
+            setSteps(null)
+            setMessage('Đã lưu kết nối kho ảnh. Vào tab Bài giảng của khóa để bật mục up ảnh.')
+            await loadStatus()
+        } catch (saveError: any) {
+            setError(saveError.message)
+        } finally {
+            setBusy('')
+        }
+    }
+
+    async function disconnect() {
+        if (!window.confirm('Ngắt kết nối kho ảnh? Học viên sẽ không up thêm ảnh được cho tới khi nối lại.')) return
+        setBusy('disconnect')
+        setError('')
+        setMessage('')
+        try {
+            const response = await fetch('/api/assignment-storage', { method: 'DELETE' })
+            const data = await response.json().catch(() => null)
+            if (!response.ok) throw new Error(data?.error || 'Không ngắt được kết nối.')
+            setMessage('Đã ngắt kết nối kho ảnh.')
+            await loadStatus()
+        } catch (disconnectError: any) {
+            setError(disconnectError.message)
+        } finally {
+            setBusy('')
+        }
+    }
+
+    async function toggleTeacher(teacher: AdminTeacher) {
+        setBusy(`teacher-${teacher.id}`)
+        setError('')
+        try {
+            const response = await fetch('/api/assignment-storage/admin', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ teacherId: teacher.id, enabled: !teacher.enabledByAdmin }),
+            })
+            const data = await response.json().catch(() => null)
+            if (!response.ok) throw new Error(data?.error || 'Không cập nhật được.')
+            setAdminTeachers(prev => prev?.map(item =>
+                item.id === teacher.id ? { ...item, enabledByAdmin: !teacher.enabledByAdmin } : item,
+            ) ?? prev)
+        } catch (toggleError: any) {
+            setError(toggleError.message)
+        } finally {
+            setBusy('')
+        }
+    }
+
+    async function adminDisconnect(teacher: AdminTeacher) {
+        if (!window.confirm(`Ngắt hẳn kết nối kho của ${teacher.name || teacher.email}? Ảnh học viên đã nộp trong kho này sẽ không xem lại được nữa.`)) return
+        setBusy(`teacher-${teacher.id}`)
+        setError('')
+        try {
+            const response = await fetch('/api/assignment-storage/admin', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ teacherId: teacher.id, action: 'disconnect' }),
+            })
+            const data = await response.json().catch(() => null)
+            if (!response.ok) throw new Error(data?.error || 'Không ngắt được kết nối.')
+            await loadStatus()
+        } catch (disconnectError: any) {
+            setError(disconnectError.message)
+        } finally {
+            setBusy('')
+        }
+    }
+
+    return (
+        <ManagementWorkspace active="courses">
+            <div className="mx-auto max-w-3xl space-y-5">
+                <div>
+                    <h1 className="flex items-center gap-2 text-2xl font-bold">
+                        <HardDrive className="h-6 w-6 text-indigo-500" /> Kho ảnh nộp bài của bạn
+                    </h1>
+                    <p className="mt-1 text-sm text-brk-muted">
+                        Ảnh học viên nộp vào khóa của bạn sẽ lưu trong kho Backblaze B2 riêng của bạn.
+                        Mỗi giảng viên một kho, chi phí và dung lượng là của bạn.
+                    </p>
+                </div>
+
+                {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</p>}
+                {message && <p role="status" className="rounded-xl bg-green-50 p-4 text-sm text-green-800">{message}</p>}
+
+                {loading ? (
+                    <p className="flex items-center gap-2 text-sm text-brk-muted">
+                        <Loader2 className="h-4 w-4 animate-spin" /> Đang đọc cấu hình…
+                    </p>
+                ) : status && !status.enabledByAdmin && !status.isAdmin ? (
+                    <section className="rounded-2xl border border-brk-outline bg-white p-5 text-sm leading-6">
+                        Tính năng kho ảnh chưa được quản trị mở cho tài khoản của bạn.
+                        Khi được mở, bạn sẽ tự nối kho Backblaze riêng tại đây rồi bật mục up ảnh trong khóa của mình.
+                    </section>
+                ) : status && (
+                    <>
+                        {status.connected && (
+                            <section className="rounded-2xl border border-green-200 bg-green-50 p-5 text-sm leading-6">
+                                <p className="flex items-center gap-2 font-bold text-green-800">
+                                    <CheckCircle2 className="h-5 w-5" /> Đã kết nối kho {status.bucket}
+                                </p>
+                                <p className="mt-1 text-green-900">
+                                    Vùng {status.region} · Key ID {status.keyIdMasked} · Đang chứa {status.imageCount} ảnh
+                                    học viên đã nộp, khoảng {status.totalSizeLabel}.
+                                </p>
+                                <p className="mt-1 text-xs text-green-800">
+                                    Dung lượng là ước tính theo ảnh đã nộp qua hệ thống. Muốn đổi mã khóa,
+                                    dán mã mới ở form dưới rồi kiểm tra và lưu lại.
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={disconnect}
+                                    disabled={busy !== '' || !status.canDisconnect}
+                                    className="mt-3 min-h-10 rounded-xl border border-red-200 bg-white px-4 text-sm font-semibold text-red-600 disabled:opacity-50"
+                                >
+                                    Ngắt kết nối
+                                </button>
+                                {!status.canDisconnect && (
+                                    <p className="mt-2 text-xs text-green-800">
+                                        Kho còn ảnh học viên đã nộp nên chưa ngắt được, để ảnh không bị mất.
+                                        Cần ngắt hẳn vui lòng liên hệ quản trị.
+                                    </p>
+                                )}
+                            </section>
+                        )}
+
+                        <section className="rounded-2xl border border-brk-outline bg-white p-5">
+                            <h2 className="text-base font-bold">Chuẩn bị kho trên Backblaze (4 bước)</h2>
+                            <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm leading-6 text-gray-700">
+                                <li>Tạo tài khoản Backblaze B2 của riêng bạn.</li>
+                                <li>Tạo một kho (bucket) mới, để chế độ <b>Private</b> (riêng tư), tắt Object Lock.</li>
+                                <li>Trong phần Lifecycle của kho, chọn giữ chỉ phiên bản cuối của file (Keep only the last version).</li>
+                                <li>Tạo Application Key giới hạn đúng kho đó, quyền <b>Read and Write</b>, rồi dán Key ID và Application Key vào form dưới.</li>
+                            </ol>
+                            <p className="mt-2 text-xs leading-5 text-brk-muted">
+                                Mã khóa được mã hóa khi lưu trên hệ thống và không hiện lại sau khi lưu.
+                                Đừng dùng mã khóa chính của tài khoản, chỉ dùng mã khóa giới hạn một kho.
+                            </p>
+                        </section>
+
+                        <section className="rounded-2xl border border-brk-outline bg-white p-5">
+                            <h2 className="text-base font-bold">{status.connected ? 'Thay mã khóa / nối kho khác' : 'Thông tin kết nối'}</h2>
+                            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                                <label className="block text-sm font-semibold">
+                                    Tên kho (bucket)
+                                    <input
+                                        className={fieldClass}
+                                        value={form.bucket}
+                                        onChange={event => updateForm({ bucket: event.target.value })}
+                                        placeholder="vd: anh-nop-bai-cua-toi"
+                                        autoComplete="off"
+                                    />
+                                </label>
+                                <label className="block text-sm font-semibold">
+                                    Vùng của kho
+                                    <select
+                                        className={fieldClass}
+                                        value={form.region}
+                                        onChange={event => updateForm({ region: event.target.value })}
+                                    >
+                                        {B2_REGIONS.map(region => (
+                                            <option key={region.id} value={region.id}>{region.label} ({region.id})</option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <label className="block text-sm font-semibold">
+                                    Key ID
+                                    <input
+                                        className={fieldClass}
+                                        value={form.keyId}
+                                        onChange={event => updateForm({ keyId: event.target.value })}
+                                        autoComplete="off"
+                                    />
+                                </label>
+                                <label className="block text-sm font-semibold">
+                                    Application Key
+                                    <input
+                                        type="password"
+                                        className={fieldClass}
+                                        value={form.applicationKey}
+                                        onChange={event => updateForm({ applicationKey: event.target.value })}
+                                        autoComplete="new-password"
+                                    />
+                                </label>
+                            </div>
+
+                            {steps && (
+                                <ul className="mt-4 space-y-2 text-sm">
+                                    {steps.map(step => (
+                                        <li key={step.id} className="flex items-start gap-2">
+                                            {step.ok
+                                                ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
+                                                : <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />}
+                                            <span><b>{step.label}:</b> {step.message}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+
+                            <div className="mt-4 flex flex-wrap gap-3">
+                                <button
+                                    type="button"
+                                    onClick={testConnection}
+                                    disabled={busy !== ''}
+                                    className="min-h-11 rounded-xl border border-indigo-200 bg-indigo-50 px-5 text-sm font-semibold text-indigo-700 disabled:opacity-50"
+                                >
+                                    {busy === 'test' ? 'Đang kiểm tra…' : 'Kiểm tra kết nối'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={saveConnection}
+                                    disabled={busy !== '' || !testedOk}
+                                    className="min-h-11 rounded-xl bg-brk-primary px-5 text-sm font-semibold text-white disabled:opacity-50"
+                                >
+                                    {busy === 'save' ? 'Đang lưu…' : 'Lưu kết nối'}
+                                </button>
+                            </div>
+                            {!testedOk && (
+                                <p className="mt-2 text-xs text-brk-muted">
+                                    Nút lưu chỉ mở khi kiểm tra kết nối đạt cả 4 mục.
+                                </p>
+                            )}
+                        </section>
+                    </>
+                )}
+
+                {status?.isAdmin && adminTeachers && (
+                    <section className="rounded-2xl border border-brk-outline bg-white p-5">
+                        <h2 className="text-base font-bold">Quản trị: mở tính năng kho ảnh cho giảng viên</h2>
+                        <p className="mt-1 text-xs leading-5 text-brk-muted">
+                            Bật cho giảng viên nào thì giảng viên đó mới thấy màn hình này và nối kho riêng được.
+                            Tắt đi thì học viên không up thêm được, ảnh đã nộp vẫn xem được.
+                        </p>
+                        <ul className="mt-3 divide-y divide-gray-100">
+                            {adminTeachers.map(teacher => (
+                                <li key={teacher.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                                    <div>
+                                        <p className="font-semibold">{teacher.name || teacher.email}</p>
+                                        <p className="text-xs text-brk-muted">
+                                            {teacher.email} · {teacher.connected
+                                                ? `Đã nối kho ${teacher.bucket} (${teacher.region}), ${teacher.imageCount} ảnh, khoảng ${teacher.totalSizeLabel}`
+                                                : 'Chưa nối kho'}
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        {teacher.connected && (
+                                            <button
+                                                type="button"
+                                                onClick={() => adminDisconnect(teacher)}
+                                                disabled={busy !== ''}
+                                                className="min-h-9 rounded-full border border-red-200 px-3 text-xs font-semibold text-red-600 disabled:opacity-50"
+                                            >
+                                                Ngắt hẳn
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            role="switch"
+                                            aria-checked={teacher.enabledByAdmin}
+                                            onClick={() => toggleTeacher(teacher)}
+                                            disabled={busy !== ''}
+                                            className={`min-h-9 rounded-full px-3.5 text-xs font-bold disabled:opacity-50 ${
+                                                teacher.enabledByAdmin
+                                                    ? 'bg-green-600 text-white'
+                                                    : 'bg-gray-100 text-gray-500'
+                                            }`}
+                                        >
+                                            {teacher.enabledByAdmin ? 'Đang bật' : 'Đang tắt'}
+                                        </button>
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                        {adminTeachers.length === 0 && (
+                            <p className="mt-3 text-sm text-brk-muted">Chưa có tài khoản giảng viên nào.</p>
+                        )}
+                    </section>
+                )}
+            </div>
+        </ManagementWorkspace>
+    )
+}

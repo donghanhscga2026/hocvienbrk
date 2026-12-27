@@ -1,0 +1,108 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { auth } from '@/auth'
+import prisma from '@/lib/prisma'
+import {
+    readTeacherStorage,
+    teacherStorageConfigKey,
+    writeTeacherStorage,
+} from '@/lib/assignment-storage/server'
+import {
+    emptyTeacherStorageRecord,
+    formatBytes,
+    isStorageConnected,
+    parseTeacherStorageRecord,
+} from '@/lib/assignment-storage/shared'
+
+/**
+ * Phía quản trị của tính năng kho ảnh giảng viên: bật/tắt tính năng cho
+ * từng giảng viên và xem trạng thái kết nối (không bao giờ hiện mã khóa).
+ * Quản trị tắt tính năng thì học viên không up thêm được, ảnh đã nộp vẫn
+ * xem được. Ngắt hẳn kết nối khi còn ảnh cũng chỉ quản trị làm được.
+ */
+
+async function requireAdmin() {
+    const session = await auth()
+    if (session?.user?.id == null || session.user.role !== 'ADMIN') return null
+    return { userId: Number(session.user.id) }
+}
+
+export async function GET() {
+    try {
+        const admin = await requireAdmin()
+        if (!admin) {
+            return NextResponse.json({ error: 'Chỉ quản trị viên mới xem được mục này.' }, { status: 403 })
+        }
+        const teachers = await prisma.user.findMany({
+            where: { role: { in: ['TEACHER', 'INSTRUCTOR'] } },
+            select: { id: true, name: true, email: true },
+            orderBy: { name: 'asc' },
+            take: 500,
+        })
+        const rows = await prisma.systemConfig.findMany({
+            where: { key: { in: teachers.map(teacher => teacherStorageConfigKey(teacher.id)) } },
+            select: { key: true, value: true },
+        })
+        const byKey = new Map(rows.map(row => [row.key, parseTeacherStorageRecord(row.value)]))
+        return NextResponse.json({
+            teachers: teachers.map(teacher => {
+                const record = byKey.get(teacherStorageConfigKey(teacher.id))
+                    ?? emptyTeacherStorageRecord()
+                return {
+                    id: teacher.id,
+                    name: teacher.name,
+                    email: teacher.email,
+                    enabledByAdmin: record.enabledByAdmin,
+                    connected: isStorageConnected(record),
+                    bucket: record.bucket ?? null,
+                    region: record.region ?? null,
+                    imageCount: record.imageCount,
+                    totalSizeLabel: formatBytes(record.totalBytes),
+                }
+            }),
+        })
+    } catch (error: any) {
+        console.error('[ASSIGNMENT-STORAGE] Lỗi đọc danh sách giảng viên:', error)
+        return NextResponse.json({ error: 'Không đọc được danh sách giảng viên.' }, { status: 500 })
+    }
+}
+
+export async function POST(request: NextRequest) {
+    try {
+        const admin = await requireAdmin()
+        if (!admin) {
+            return NextResponse.json({ error: 'Chỉ quản trị viên mới thao tác được mục này.' }, { status: 403 })
+        }
+        const body = await request.json().catch(() => null)
+        const teacherId = Number(body?.teacherId)
+        if (!Number.isSafeInteger(teacherId) || teacherId <= 0) {
+            return NextResponse.json({ error: 'Giảng viên không hợp lệ.' }, { status: 400 })
+        }
+        const teacher = await prisma.user.findUnique({
+            where: { id: teacherId },
+            select: { role: true },
+        })
+        if (!teacher || (teacher.role !== 'TEACHER' && teacher.role !== 'INSTRUCTOR')) {
+            return NextResponse.json({ error: 'Không tìm thấy giảng viên này.' }, { status: 404 })
+        }
+        const record = await readTeacherStorage(teacherId)
+
+        if (body?.action === 'disconnect') {
+            // Ngắt hẳn kể cả khi còn ảnh: ảnh đã nộp sẽ không xem lại được.
+            await writeTeacherStorage(teacherId, {
+                enabledByAdmin: record.enabledByAdmin,
+                imageCount: record.imageCount,
+                totalBytes: record.totalBytes,
+            })
+            return NextResponse.json({ success: true })
+        }
+
+        if (typeof body?.enabled !== 'boolean') {
+            return NextResponse.json({ error: 'Thiếu trạng thái bật/tắt.' }, { status: 400 })
+        }
+        await writeTeacherStorage(teacherId, { ...record, enabledByAdmin: body.enabled })
+        return NextResponse.json({ success: true, enabledByAdmin: body.enabled })
+    } catch (error: any) {
+        console.error('[ASSIGNMENT-STORAGE] Lỗi cập nhật tính năng kho ảnh:', error)
+        return NextResponse.json({ error: 'Không cập nhật được, vui lòng thử lại.' }, { status: 500 })
+    }
+}
