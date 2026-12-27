@@ -148,7 +148,10 @@ export function AssignmentImagesCourseSetting({ courseId }: { courseId: number }
             {!storageConfigured && (
                 <p className="mt-1 text-xs font-semibold text-red-500">
                     Chưa cấu hình kho lưu trữ ảnh nên học viên chưa thấy mục up ảnh.
-                    Cài đặt vẫn lưu được và sẽ có hiệu lực khi kho được cấu hình.
+                    Cài đặt vẫn lưu được và sẽ có hiệu lực khi kho được cấu hình.{' '}
+                    <a href="/tools/assignment-storage" className="underline">
+                        Cấu hình kho ảnh của bạn
+                    </a>
                 </p>
             )}
             {error && <p className="mt-1 text-xs font-bold text-red-500">{error}</p>}

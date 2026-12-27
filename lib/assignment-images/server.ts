@@ -2,37 +2,31 @@ import 'server-only'
 import { headers } from 'next/headers'
 import prisma from '@/lib/prisma'
 import { requestHostname } from '@/lib/website/domain-shared'
-import type { B2Config } from './b2'
 import { deleteB2Object } from './b2'
 import {
+    assignmentImagesB2Config,
+    resolveCourseStorage,
+} from '@/lib/assignment-storage/server'
+import {
     isAssignmentImageHost,
-    isOwnerTeacherEmail,
-    parseOwnerEmails,
     parseStoredMode,
     resolveEffectiveMode,
     type AssignmentImageMode,
 } from './shared'
 
 /**
- * Phần phía máy chủ của tính năng up ảnh nộp bài: đọc cấu hình môi trường,
- * kiểm tra chủ sở hữu/tên miền và đọc/ghi cài đặt bật tắt trong SystemConfig
- * (không cần thêm bảng hay cột dữ liệu).
+ * Phần phía máy chủ của tính năng up ảnh nộp bài: kiểm tra tên miền và
+ * đọc/ghi cài đặt bật tắt trong SystemConfig (không cần thêm bảng hay cột
+ * dữ liệu). Kho chứa ảnh phân giải theo giảng viên phụ trách khóa: khóa của
+ * chủ sở hữu env dùng kho B2_* như trước, khóa của giảng viên đã được quản
+ * trị bật tính năng dùng kho riêng của giảng viên (lib/assignment-storage).
  */
 
-export function assignmentImagesOwnerEmails(): string[] {
-    return parseOwnerEmails(process.env.ASSIGNMENT_IMAGES_OWNER_EMAIL)
-}
-
-/** Cấu hình kho Backblaze B2; thiếu bất kỳ biến nào thì tính năng tắt hẳn. */
-export function assignmentImagesB2Config(): B2Config | null {
-    const keyId = process.env.B2_KEY_ID?.trim()
-    const applicationKey = process.env.B2_APPLICATION_KEY?.trim()
-    const bucket = process.env.B2_BUCKET?.trim()
-    const endpoint = process.env.B2_ENDPOINT?.trim()
-    const region = process.env.B2_REGION?.trim()
-    if (!keyId || !applicationKey || !bucket || !endpoint || !region) return null
-    return { keyId, applicationKey, bucket, endpoint, region }
-}
+export {
+    assignmentImagesB2Config,
+    assignmentImagesOwnerEmails,
+    isAssignmentImagesOwnerCourse,
+} from '@/lib/assignment-storage/server'
 
 export function assignmentImagesStorageConfigured(): boolean {
     return assignmentImagesB2Config() != null
@@ -44,17 +38,6 @@ export async function currentHostname(): Promise<string> {
 
 export async function isOnAssignmentImageHost(): Promise<boolean> {
     return isAssignmentImageHost(await currentHostname())
-}
-
-/** Khóa học có thuộc chủ sở hữu được bật tính năng hay không. */
-export async function isAssignmentImagesOwnerCourse(courseId: number): Promise<boolean> {
-    const ownerEmails = assignmentImagesOwnerEmails()
-    if (ownerEmails.length === 0) return false
-    const course = await prisma.course.findUnique({
-        where: { id: courseId },
-        select: { teacher: { select: { email: true } } },
-    })
-    return isOwnerTeacherEmail(course?.teacher?.email, ownerEmails)
 }
 
 export function courseModeConfigKey(courseId: number): string {
@@ -98,15 +81,15 @@ export async function effectiveImageMode(params: {
 }
 
 /**
- * Tính năng có đang mở cho học viên ở yêu cầu hiện tại hay không: đúng khóa
- * của chủ sở hữu, đúng tên miền giautoandien và kho lưu trữ đã cấu hình.
- * Thiếu một điều kiện thì coi như tắt — kể cả yêu cầu bắt buộc nộp ảnh cũng
- * không chặn học viên ở nơi tính năng không hiện.
+ * Tính năng có đang mở cho học viên ở yêu cầu hiện tại hay không: đúng tên
+ * miền giautoandien và khóa có kho ảnh sẵn sàng (kho env của chủ sở hữu
+ * hoặc kho riêng của giảng viên đã được quản trị bật tính năng). Thiếu một
+ * điều kiện thì coi như tắt — kể cả yêu cầu bắt buộc nộp ảnh cũng không
+ * chặn học viên ở nơi tính năng không hiện.
  */
 export async function assignmentImagesActiveForStudent(courseId: number): Promise<boolean> {
-    if (!assignmentImagesStorageConfigured()) return false
     if (!(await isOnAssignmentImageHost())) return false
-    return isAssignmentImagesOwnerCourse(courseId)
+    return (await resolveCourseStorage(courseId)) != null
 }
 
 /**
@@ -139,10 +122,20 @@ export async function studentImageModesForCourse(params: {
     return modes
 }
 
-/** Xóa thật các file ảnh khỏi kho; lỗi từng file chỉ ghi log, không chặn nộp bài. */
-export async function deleteAssignmentImageObjects(keys: string[]): Promise<void> {
+/**
+ * Xóa thật các file ảnh khỏi kho của khóa; lỗi từng file chỉ ghi log, không
+ * chặn nộp bài. Phân giải kho theo chế độ xem để quản trị tắt tính năng
+ * vẫn xóa được ảnh học viên đã gỡ.
+ */
+export async function deleteAssignmentImageObjects(
+    keys: string[],
+    courseId?: number,
+): Promise<void> {
     if (keys.length === 0) return
-    const config = assignmentImagesB2Config()
+    const resolved = courseId != null
+        ? await resolveCourseStorage(courseId, { forView: true })
+        : null
+    const config = resolved?.config ?? assignmentImagesB2Config()
     if (!config) return
     await Promise.all(
         keys.map(async key => {

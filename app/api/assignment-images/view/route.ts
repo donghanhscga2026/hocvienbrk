@@ -2,10 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import prisma from '@/lib/prisma'
 import { presignB2GetUrl } from '@/lib/assignment-images/b2'
-import {
-    assignmentImagesB2Config,
-    isOnAssignmentImageHost,
-} from '@/lib/assignment-images/server'
+import { isOnAssignmentImageHost } from '@/lib/assignment-images/server'
+import { resolveCourseStorage } from '@/lib/assignment-storage/server'
 import {
     canViewAssignmentImage,
     parseAssignmentImageKey,
@@ -29,17 +27,20 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ error: 'Phiên đăng nhập không hợp lệ.' }, { status: 401 })
         }
 
-        const config = assignmentImagesB2Config()
-        if (!config) {
-            return NextResponse.json({ error: 'Chưa cấu hình kho lưu trữ ảnh.' }, { status: 503 })
-        }
-
         const key = request.nextUrl.searchParams.get('key') || ''
         const parsed = parseAssignmentImageKey(key)
         if (!parsed) {
             return NextResponse.json({ error: 'Ảnh không hợp lệ.' }, { status: 400 })
         }
         const { courseId, lessonId, userId: submitterId } = parsed
+
+        // Kho theo giảng viên phụ trách khóa; quản trị tắt tính năng vẫn
+        // xem được ảnh đã nộp (forView), chỉ ngắt hẳn kết nối mới mất ảnh.
+        const storage = await resolveCourseStorage(courseId, { forView: true })
+        if (!storage) {
+            return NextResponse.json({ error: 'Chưa cấu hình kho lưu trữ ảnh.' }, { status: 503 })
+        }
+        const config = storage.config
 
         const [course, submitterEnrollment, viewerEnrollment, onHost] = await Promise.all([
             prisma.course.findUnique({

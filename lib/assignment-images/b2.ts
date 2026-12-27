@@ -57,11 +57,12 @@ interface SignedRequest {
     headers: Record<string, string>
 }
 
-/** Ký một yêu cầu PUT/DELETE gửi kèm header Authorization. */
+/** Ký một yêu cầu GET/PUT/DELETE gửi kèm header Authorization. */
 export function signB2Request(params: {
     config: B2Config
-    method: 'PUT' | 'DELETE'
+    method: 'GET' | 'PUT' | 'DELETE'
     key: string
+    query?: Record<string, string>
     payloadHash: string
     contentType?: string
     now?: Date
@@ -69,7 +70,15 @@ export function signB2Request(params: {
     const { config, method, key, payloadHash, contentType } = params
     const endpoint = new URL(config.endpoint)
     const { amzDate, dateStamp } = amzDateParts(params.now ?? new Date())
-    const canonicalUri = `/${config.bucket}/${encodeObjectKey(key)}`
+    const canonicalUri = key
+        ? `/${config.bucket}/${encodeObjectKey(key)}`
+        : `/${config.bucket}`
+    const canonicalQuery = params.query
+        ? Object.entries(params.query)
+              .sort(([a], [b]) => (a < b ? -1 : 1))
+              .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
+              .join('&')
+        : ''
 
     const headers: Record<string, string> = {
         host: endpoint.host,
@@ -86,7 +95,7 @@ export function signB2Request(params: {
     const canonicalRequest = [
         method,
         canonicalUri,
-        '',
+        canonicalQuery,
         canonicalHeaders,
         signedHeaders,
         payloadHash,
@@ -104,7 +113,7 @@ export function signB2Request(params: {
         .digest('hex')
 
     return {
-        url: `${endpoint.origin}${canonicalUri}`,
+        url: `${endpoint.origin}${canonicalUri}${canonicalQuery ? `?${canonicalQuery}` : ''}`,
         headers: {
             ...headers,
             authorization:

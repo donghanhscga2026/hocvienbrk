@@ -35,6 +35,8 @@ interface ImageItem {
     file?: File
     previewUrl: string
     visibility: AssignmentImageVisibility
+    sizeBytes?: number
+    storageId?: string
 }
 
 function formatDate(date: Date | null) {
@@ -138,6 +140,8 @@ function AssignmentForm({
             key: image.key,
             previewUrl: `/api/assignment-images/view?key=${encodeURIComponent(image.key)}`,
             visibility: image.visibility,
+            sizeBytes: image.sizeBytes,
+            storageId: image.storageId,
         }))
     )
     const [imageError, setImageError] = useState('')
@@ -323,7 +327,7 @@ function AssignmentForm({
         // Ảnh minh chứng: kiểm tra bắt buộc trước, nén và tải từng ảnh mới
         // lên kho lưu trữ, rồi mới nộp bài kèm khóa của các ảnh. Ảnh đã tải
         // lên giữ nguyên khóa nên nộp lại không tải trùng.
-        let imagesPayload: { key: string; visibility: AssignmentImageVisibility }[] | undefined
+        let imagesPayload: { key: string; visibility: AssignmentImageVisibility; sizeBytes?: number; storageId?: string }[] | undefined
         if (showImageSection) {
             if (imageMode === 'required' && imageItems.length === 0) {
                 setImageError('Bài này bắt buộc nộp kèm ít nhất 1 ảnh minh chứng. Hãy thêm ảnh rồi nộp lại.')
@@ -355,14 +359,23 @@ function AssignmentForm({
                         throw new Error(data?.error || 'Không tải được ảnh, vui lòng thử lại.')
                     }
                     item.key = data.key
+                    item.sizeBytes = data.sizeBytes
+                    item.storageId = data.storageId
                     setImageItems(prev => prev.map(current =>
-                        current.id === item.id ? { ...current, key: data.key } : current
+                        current.id === item.id
+                            ? { ...current, key: data.key, sizeBytes: data.sizeBytes, storageId: data.storageId }
+                            : current
                     ))
                 }
                 setUploadProgress('')
                 imagesPayload = items
                     .filter(item => item.key)
-                    .map(item => ({ key: item.key!, visibility: item.visibility }))
+                    .map(item => ({
+                        key: item.key!,
+                        visibility: item.visibility,
+                        sizeBytes: item.sizeBytes,
+                        storageId: item.storageId,
+                    }))
             }
 
             const result = await onSubmit({

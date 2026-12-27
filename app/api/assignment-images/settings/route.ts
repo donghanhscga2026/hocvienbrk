@@ -2,13 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { canManageCourse, getCourseAuthContext } from '@/lib/course/permissions'
 import {
-    assignmentImagesStorageConfigured,
     courseModeConfigKey,
-    isAssignmentImagesOwnerCourse,
     lessonModeConfigKey,
     readCourseImageMode,
     readLessonImageMode,
 } from '@/lib/assignment-images/server'
+import { courseImageStorageStatus } from '@/lib/assignment-storage/server'
 import {
     isAssignmentImageMode,
     resolveEffectiveMode,
@@ -16,27 +15,28 @@ import {
 } from '@/lib/assignment-images/shared'
 
 /**
- * Cài đặt up ảnh nộp bài ở màn hình quản trị. Chỉ hiện với khóa của chủ sở
- * hữu cấu hình trong env; khóa của giảng viên khác nhận visible=false.
- * Cài đặt xem/sửa được trên mọi tên miền quản trị, nhưng học viên chỉ thấy
- * mục up ảnh trên giautoandien.io.vn.
+ * Cài đặt up ảnh nộp bài ở màn hình quản trị. Hiện với khóa của chủ sở hữu
+ * env và khóa của giảng viên đã được quản trị bật tính năng kho ảnh; khóa
+ * còn lại nhận visible=false. Cài đặt xem/sửa được trên mọi tên miền quản
+ * trị, nhưng học viên chỉ thấy mục up ảnh trên giautoandien.io.vn.
  */
 
 async function requireManageOwnerCourse(courseId: number) {
     const ctx = await getCourseAuthContext()
-    if (!ctx) return { error: 'Unauthorized' as const, status: 401 }
+    if (!ctx) return { error: 'Unauthorized' as const, status: 401, storage: null }
     const course = await prisma.course.findUnique({
         where: { id: courseId },
         select: { teacherId: true },
     })
-    if (!course) return { error: 'Không tìm thấy khóa học' as const, status: 404 }
+    if (!course) return { error: 'Không tìm thấy khóa học' as const, status: 404, storage: null }
     if (!canManageCourse(ctx, course.teacherId)) {
-        return { error: 'Bạn không có quyền thao tác khóa học này' as const, status: 403 }
+        return { error: 'Bạn không có quyền thao tác khóa học này' as const, status: 403, storage: null }
     }
-    if (!(await isAssignmentImagesOwnerCourse(courseId))) {
-        return { error: 'not-owner' as const, status: 403 }
+    const storage = await courseImageStorageStatus(courseId)
+    if (!storage.visible) {
+        return { error: 'not-owner' as const, status: 403, storage }
     }
-    return { error: null, status: 200 }
+    return { error: null, status: 200, storage }
 }
 
 async function courseIdForLesson(lessonId: string): Promise<number | null> {
@@ -51,7 +51,6 @@ export async function GET(request: NextRequest) {
     try {
         const courseIdParam = request.nextUrl.searchParams.get('courseId')
         const lessonId = request.nextUrl.searchParams.get('lessonId')
-        const storageConfigured = assignmentImagesStorageConfigured()
 
         if (lessonId) {
             const courseId = await courseIdForLesson(lessonId)
@@ -62,7 +61,7 @@ export async function GET(request: NextRequest) {
             if (access.error === 'not-owner') {
                 return NextResponse.json({
                     visible: false,
-                    storageConfigured,
+                    storageConfigured: false,
                     lessonMode: null,
                     courseMode: 'off',
                     effectiveMode: 'off',
@@ -77,7 +76,7 @@ export async function GET(request: NextRequest) {
             ])
             return NextResponse.json({
                 visible: true,
-                storageConfigured,
+                storageConfigured: access.storage?.storageConfigured ?? false,
                 lessonMode,
                 courseMode: courseMode ?? 'off',
                 effectiveMode: resolveEffectiveMode(courseMode, lessonMode),
@@ -90,14 +89,14 @@ export async function GET(request: NextRequest) {
         }
         const access = await requireManageOwnerCourse(courseId)
         if (access.error === 'not-owner') {
-            return NextResponse.json({ visible: false, storageConfigured, mode: 'off' })
+            return NextResponse.json({ visible: false, storageConfigured: false, mode: 'off' })
         }
         if (access.error) {
             return NextResponse.json({ error: access.error }, { status: access.status })
         }
         return NextResponse.json({
             visible: true,
-            storageConfigured,
+            storageConfigured: access.storage?.storageConfigured ?? false,
             mode: (await readCourseImageMode(courseId)) ?? 'off',
         })
     } catch (error: any) {
