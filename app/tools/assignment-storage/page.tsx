@@ -203,6 +203,39 @@ export default function AssignmentStoragePage() {
         }
     }
 
+    async function bulkToggle(enabled: boolean) {
+        if (!enabled && !window.confirm(
+            'Tắt cả kho ảnh và lịch buổi học cho mọi giảng viên/admin hiện tại? '
+            + 'Học viên sẽ không up thêm ảnh được và tự tạo bài sẽ dừng; '
+            + 'cấu hình kho đã nối, bài đã tạo và nội dung đã soạn vẫn giữ nguyên.',
+        )) return
+        setBusy('bulk')
+        setError('')
+        setMessage('')
+        try {
+            const response = await fetch('/api/assignment-storage/admin', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'bulk', enabled }),
+            })
+            const data = await response.json().catch(() => null)
+            if (!response.ok) throw new Error(data?.error || 'Không cập nhật được.')
+            setAdminTeachers(prev => prev?.map(item => item.envOwner
+                ? item
+                : { ...item, enabledByAdmin: enabled, timelineEnabled: enabled }) ?? prev)
+            setMessage(
+                `Đã ${enabled ? 'bật' : 'tắt'} cả hai tính năng cho ${data.total} tài khoản `
+                + `(kho ảnh thay đổi ${data.changedStorage} người, `
+                + `lịch buổi học thay đổi ${data.changedTimeline} người). `
+                + 'Giảng viên mới vào sau vẫn cần bật riêng từng người.',
+            )
+        } catch (bulkError: any) {
+            setError(bulkError.message)
+        } finally {
+            setBusy('')
+        }
+    }
+
     async function adminDisconnect(teacher: AdminTeacher) {
         if (!window.confirm(`Ngắt hẳn kết nối kho của ${teacher.name || teacher.email}? Ảnh học viên đã nộp trong kho này sẽ không xem lại được nữa.`)) return
         setBusy(`teacher-${teacher.id}`)
@@ -413,8 +446,26 @@ export default function AssignmentStoragePage() {
                             lịch ẩn đi, bài đã tạo và nội dung đã soạn giữ nguyên.
                         </p>
                         <p className="mt-2 text-xs font-semibold text-brk-muted">
-                            Tổng {adminCounts.total} tài khoản · Đã bật {adminCounts.enabled} · Chưa bật {adminCounts.disabled} · Đã nối kho {adminCounts.connected}
+                            Tổng {adminCounts.total} tài khoản · Đã bật kho ảnh {adminCounts.enabled} · Chưa bật {adminCounts.disabled} · Đã nối kho {adminCounts.connected}
                         </p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                            <button
+                                type="button"
+                                onClick={() => bulkToggle(true)}
+                                disabled={busy !== ''}
+                                className="min-h-9 rounded-full bg-green-600 px-3.5 text-xs font-bold text-white disabled:opacity-50"
+                            >
+                                Bật tất cả cả hai tính năng
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => bulkToggle(false)}
+                                disabled={busy !== ''}
+                                className="min-h-9 rounded-full border border-red-200 px-3.5 text-xs font-bold text-red-600 disabled:opacity-50"
+                            >
+                                Tắt tất cả cả hai tính năng
+                            </button>
+                        </div>
                         <input
                             type="search"
                             value={adminQuery}

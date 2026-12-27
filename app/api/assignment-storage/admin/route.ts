@@ -100,6 +100,65 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Chỉ quản trị viên mới thao tác được mục này.' }, { status: 403 })
         }
         const body = await request.json().catch(() => null)
+
+        // Bật/tắt hàng loạt cả hai tính năng cho mọi giảng viên/admin hiện
+        // tại một lượt. Người mới vào sau vẫn phải duyệt tay từng người.
+        // Không đụng tài khoản chủ sở hữu env; tắt kho ảnh chỉ thu quyền
+        // như tắt lẻ, cấu hình kho đã nối giữ nguyên.
+        if (body?.action === 'bulk') {
+            if (typeof body?.enabled !== 'boolean') {
+                return NextResponse.json({ error: 'Thiếu trạng thái bật/tắt.' }, { status: 400 })
+            }
+            const ownerEmails = assignmentImagesOwnerEmails()
+            const teachers = (await prisma.user.findMany({
+                where: { role: { in: ['ADMIN', 'TEACHER', 'INSTRUCTOR'] } },
+                select: { id: true, email: true },
+                take: 500,
+            })).filter(teacher => !isOwnerTeacherEmail(teacher.email, ownerEmails))
+            const rows = await prisma.systemConfig.findMany({
+                where: {
+                    key: {
+                        in: teachers.flatMap(teacher => [
+                            teacherStorageConfigKey(teacher.id),
+                            lessonTimelineTeacherConfigKey(teacher.id),
+                        ]),
+                    },
+                },
+                select: { key: true, value: true },
+            })
+            const byKey = new Map(rows.map(row => [row.key, row.value]))
+            let changedStorage = 0
+            let changedTimeline = 0
+            for (const teacher of teachers) {
+                const record = parseTeacherStorageRecord(
+                    byKey.get(teacherStorageConfigKey(teacher.id)),
+                )
+                if (record.enabledByAdmin !== body.enabled) {
+                    await writeTeacherStorage(teacher.id, {
+                        ...record,
+                        enabledByAdmin: body.enabled,
+                    })
+                    changedStorage++
+                }
+                const timeline = parseLessonTimelineTeacherRecord(
+                    byKey.get(lessonTimelineTeacherConfigKey(teacher.id)),
+                )
+                if (timeline.enabledByAdmin !== body.enabled) {
+                    await writeLessonTimelineTeacher(teacher.id, {
+                        enabledByAdmin: body.enabled,
+                    })
+                    changedTimeline++
+                }
+            }
+            return NextResponse.json({
+                success: true,
+                enabled: body.enabled,
+                total: teachers.length,
+                changedStorage,
+                changedTimeline,
+            })
+        }
+
         const teacherId = Number(body?.teacherId)
         if (!Number.isSafeInteger(teacherId) || teacherId <= 0) {
             return NextResponse.json({ error: 'Giảng viên không hợp lệ.' }, { status: 400 })
