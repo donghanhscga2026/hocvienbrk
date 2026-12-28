@@ -85,6 +85,16 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_API_KEY_1: ${{ secrets.BREVO_API_KEY_1 }}
+          BREVO_API_KEY_2: ${{ secrets.BREVO_API_KEY_2 }}
+          BREVO_API_KEY_3: ${{ secrets.BREVO_API_KEY_3 }}
+          BREVO_API_KEY_4: ${{ secrets.BREVO_API_KEY_4 }}
+          BREVO_API_KEY_5: ${{ secrets.BREVO_API_KEY_5 }}
+          BREVO_API_KEY_6: ${{ secrets.BREVO_API_KEY_6 }}
+          BREVO_API_KEY_7: ${{ secrets.BREVO_API_KEY_7 }}
+          BREVO_API_KEY_8: ${{ secrets.BREVO_API_KEY_8 }}
+          BREVO_API_KEY_9: ${{ secrets.BREVO_API_KEY_9 }}
+          BREVO_API_KEY_10: ${{ secrets.BREVO_API_KEY_10 }}
           BREVO_SENDER_EMAIL: ${{ secrets.BREVO_SENDER_EMAIL }}
           BREVO_SENDER_NAME: ${{ secrets.BREVO_SENDER_NAME }}
           EMAIL_ENCRYPTION_KEY: ${{ secrets.EMAIL_ENCRYPTION_KEY }}
