@@ -60,6 +60,7 @@ export default function AssignmentStoragePage() {
     const [adminTeachers, setAdminTeachers] = useState<AdminTeacher[] | null>(null)
     const [adminQuery, setAdminQuery] = useState('')
     const [adminFilter, setAdminFilter] = useState<'all' | 'enabled' | 'disabled' | 'connected'>('all')
+    const [selectedIds, setSelectedIds] = useState<number[]>([])
 
     const loadStatus = useCallback(async () => {
         try {
@@ -203,10 +204,18 @@ export default function AssignmentStoragePage() {
         }
     }
 
-    async function bulkToggle(enabled: boolean) {
+    type BulkFeature = 'storage' | 'timeline' | 'both'
+    const bulkFeatureLabel: Record<BulkFeature, string> = {
+        storage: 'kho ảnh',
+        timeline: 'lịch buổi học',
+        both: 'cả hai tính năng',
+    }
+
+    async function bulkToggle(feature: BulkFeature, enabled: boolean) {
+        if (selectedIds.length === 0) return
         if (!enabled && !window.confirm(
-            'Tắt cả kho ảnh và lịch buổi học cho mọi giảng viên/admin hiện tại? '
-            + 'Học viên sẽ không up thêm ảnh được và tự tạo bài sẽ dừng; '
+            `Tắt ${bulkFeatureLabel[feature]} cho ${selectedIds.length} tài khoản đã chọn? `
+            + 'Học viên sẽ không up thêm ảnh được và tự tạo bài sẽ dừng ở các khóa liên quan; '
             + 'cấu hình kho đã nối, bài đã tạo và nội dung đã soạn vẫn giữ nguyên.',
         )) return
         setBusy('bulk')
@@ -216,19 +225,28 @@ export default function AssignmentStoragePage() {
             const response = await fetch('/api/assignment-storage/admin', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action: 'bulk', enabled }),
+                body: JSON.stringify({ action: 'bulk', teacherIds: selectedIds, feature, enabled }),
             })
             const data = await response.json().catch(() => null)
             if (!response.ok) throw new Error(data?.error || 'Không cập nhật được.')
-            setAdminTeachers(prev => prev?.map(item => item.envOwner
-                ? item
-                : { ...item, enabledByAdmin: enabled, timelineEnabled: enabled }) ?? prev)
+            const selected = new Set(selectedIds)
+            setAdminTeachers(prev => prev?.map(item => {
+                if (item.envOwner || !selected.has(item.id)) return item
+                return {
+                    ...item,
+                    enabledByAdmin: feature === 'timeline' ? item.enabledByAdmin : enabled,
+                    timelineEnabled: feature === 'storage' ? item.timelineEnabled : enabled,
+                }
+            }) ?? prev)
+            const changedParts = [
+                feature !== 'timeline' ? `kho ảnh thay đổi ${data.changedStorage} người` : '',
+                feature !== 'storage' ? `lịch buổi học thay đổi ${data.changedTimeline} người` : '',
+            ].filter(Boolean).join(', ')
             setMessage(
-                `Đã ${enabled ? 'bật' : 'tắt'} cả hai tính năng cho ${data.total} tài khoản `
-                + `(kho ảnh thay đổi ${data.changedStorage} người, `
-                + `lịch buổi học thay đổi ${data.changedTimeline} người). `
-                + 'Giảng viên mới vào sau vẫn cần bật riêng từng người.',
+                `Đã ${enabled ? 'bật' : 'tắt'} ${bulkFeatureLabel[feature]} cho nhóm ${data.total} tài khoản đã chọn `
+                + `(${changedParts}). Giảng viên mới vào sau vẫn cần bật riêng từng người.`,
             )
+            setSelectedIds([])
         } catch (bulkError: any) {
             setError(bulkError.message)
         } finally {
@@ -270,6 +288,17 @@ export default function AssignmentStoragePage() {
         if (adminFilter === 'connected' && !teacher.connected && !teacher.envOwner) return false
         if (!adminNeedle) return true
         return normalizeSearch(`${teacher.name || ''} ${teacher.email || ''}`).includes(adminNeedle)
+    })
+    const selectableVisible = visibleAdminTeachers.filter(teacher => !teacher.envOwner)
+    const selectedVisibleCount = selectableVisible.filter(teacher => selectedIds.includes(teacher.id)).length
+    const allVisibleSelected = selectableVisible.length > 0 && selectedVisibleCount === selectableVisible.length
+    const toggleSelect = (teacherId: number) => setSelectedIds(prev =>
+        prev.includes(teacherId) ? prev.filter(id => id !== teacherId) : [...prev, teacherId])
+    const toggleSelectVisible = () => setSelectedIds(prev => {
+        const visibleIds = selectableVisible.map(teacher => teacher.id)
+        return allVisibleSelected
+            ? prev.filter(id => !visibleIds.includes(id))
+            : [...new Set([...prev, ...visibleIds])]
     })
     const adminFilterChips: Array<{ id: typeof adminFilter, label: string, count: number }> = [
         { id: 'all', label: 'Tất cả', count: adminCounts.total },
@@ -448,24 +477,9 @@ export default function AssignmentStoragePage() {
                         <p className="mt-2 text-xs font-semibold text-brk-muted">
                             Tổng {adminCounts.total} tài khoản · Đã bật kho ảnh {adminCounts.enabled} · Chưa bật {adminCounts.disabled} · Đã nối kho {adminCounts.connected}
                         </p>
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                            <button
-                                type="button"
-                                onClick={() => bulkToggle(true)}
-                                disabled={busy !== ''}
-                                className="min-h-9 rounded-full bg-green-600 px-3.5 text-xs font-bold text-white disabled:opacity-50"
-                            >
-                                Bật tất cả cả hai tính năng
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => bulkToggle(false)}
-                                disabled={busy !== ''}
-                                className="min-h-9 rounded-full border border-red-200 px-3.5 text-xs font-bold text-red-600 disabled:opacity-50"
-                            >
-                                Tắt tất cả cả hai tính năng
-                            </button>
-                        </div>
+                        <p className="mt-2 text-xs text-brk-muted">
+                            Tick chọn nhiều người rồi bật/tắt một lượt cho cả nhóm bằng thanh thao tác hiện ra.
+                        </p>
                         <input
                             type="search"
                             value={adminQuery}
@@ -487,10 +501,74 @@ export default function AssignmentStoragePage() {
                                 </button>
                             ))}
                         </div>
-                        <ul className="mt-2 max-h-[420px] divide-y divide-gray-100 overflow-y-auto pr-1">
+                        {selectedIds.length > 0 && (
+                            <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl bg-indigo-50 p-2.5">
+                                <span className="text-xs font-bold text-indigo-800">
+                                    Đã chọn {selectedIds.length} người:
+                                </span>
+                                {([
+                                    ['timeline', true, 'Bật lịch buổi học'],
+                                    ['timeline', false, 'Tắt lịch buổi học'],
+                                    ['storage', true, 'Bật kho ảnh'],
+                                    ['storage', false, 'Tắt kho ảnh'],
+                                    ['both', true, 'Bật cả hai'],
+                                    ['both', false, 'Tắt cả hai'],
+                                ] as Array<['storage' | 'timeline' | 'both', boolean, string]>).map(([feature, enabled, label]) => (
+                                    <button
+                                        key={label}
+                                        type="button"
+                                        onClick={() => bulkToggle(feature, enabled)}
+                                        disabled={busy !== ''}
+                                        className={`min-h-9 rounded-full px-3 text-xs font-bold disabled:opacity-50 ${
+                                            enabled
+                                                ? 'bg-green-600 text-white'
+                                                : 'border border-red-200 bg-white text-red-600'
+                                        }`}
+                                    >
+                                        {busy === 'bulk' ? 'Đang xử lý…' : label}
+                                    </button>
+                                ))}
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedIds([])}
+                                    disabled={busy !== ''}
+                                    className="min-h-9 rounded-full bg-white px-3 text-xs font-semibold text-gray-600 disabled:opacity-50"
+                                >
+                                    Bỏ chọn
+                                </button>
+                            </div>
+                        )}
+                        <label className="mt-2 flex min-h-9 cursor-pointer items-center gap-2 text-xs font-semibold text-gray-600">
+                            <input
+                                type="checkbox"
+                                checked={allVisibleSelected}
+                                ref={element => {
+                                    if (element) element.indeterminate = selectedVisibleCount > 0 && !allVisibleSelected
+                                }}
+                                onChange={toggleSelectVisible}
+                                disabled={selectableVisible.length === 0}
+                                className="h-4 w-4 shrink-0 accent-indigo-600"
+                            />
+                            Chọn tất cả đang hiển thị ({selectableVisible.length} người)
+                            {selectedIds.length > 0 && (
+                                <span className="font-normal text-brk-muted">
+                                    · đang chọn {selectedIds.length}
+                                </span>
+                            )}
+                        </label>
+                        <ul className="mt-1 max-h-[420px] divide-y divide-gray-100 overflow-y-auto pr-1">
                             {visibleAdminTeachers.map(teacher => (
                                 <li key={teacher.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                                    <div className="min-w-0">
+                                    <input
+                                        type="checkbox"
+                                        checked={selectedIds.includes(teacher.id)}
+                                        onChange={() => toggleSelect(teacher.id)}
+                                        disabled={teacher.envOwner}
+                                        aria-label={`Chọn ${teacher.name || teacher.email} để bật/tắt hàng loạt`}
+                                        title={teacher.envOwner ? 'Tài khoản đã cấu hình sẵn, không cần chọn' : undefined}
+                                        className="h-4 w-4 shrink-0 accent-indigo-600 disabled:opacity-30"
+                                    />
+                                    <div className="min-w-0 flex-1">
                                         <p className="truncate font-semibold">
                                             {teacher.name || teacher.email}
                                             <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-500">

@@ -101,17 +101,33 @@ export async function POST(request: NextRequest) {
         }
         const body = await request.json().catch(() => null)
 
-        // Bật/tắt hàng loạt cả hai tính năng cho mọi giảng viên/admin hiện
-        // tại một lượt. Người mới vào sau vẫn phải duyệt tay từng người.
-        // Không đụng tài khoản chủ sở hữu env; tắt kho ảnh chỉ thu quyền
-        // như tắt lẻ, cấu hình kho đã nối giữ nguyên.
+        // Bật/tắt hàng loạt cho nhóm giảng viên/admin được quản trị chọn
+        // một lượt (feature: 'storage' | 'timeline' | 'both'). Người mới
+        // vào sau vẫn phải duyệt tay từng người. Không đụng tài khoản chủ
+        // sở hữu env; tắt kho ảnh chỉ thu quyền như tắt lẻ, cấu hình kho
+        // đã nối giữ nguyên.
         if (body?.action === 'bulk') {
             if (typeof body?.enabled !== 'boolean') {
                 return NextResponse.json({ error: 'Thiếu trạng thái bật/tắt.' }, { status: 400 })
             }
+            const feature = body?.feature
+            if (feature !== 'storage' && feature !== 'timeline' && feature !== 'both') {
+                return NextResponse.json({ error: 'Tính năng không hợp lệ.' }, { status: 400 })
+            }
+            const teacherIds: number[] = Array.isArray(body?.teacherIds)
+                ? [...new Set((body.teacherIds as unknown[]).map(id => Number(id)))]
+                    .filter(id => Number.isSafeInteger(id) && id > 0)
+                    .slice(0, 500)
+                : []
+            if (teacherIds.length === 0) {
+                return NextResponse.json({ error: 'Chưa chọn giảng viên nào.' }, { status: 400 })
+            }
             const ownerEmails = assignmentImagesOwnerEmails()
             const teachers = (await prisma.user.findMany({
-                where: { role: { in: ['ADMIN', 'TEACHER', 'INSTRUCTOR'] } },
+                where: {
+                    id: { in: teacherIds },
+                    role: { in: ['ADMIN', 'TEACHER', 'INSTRUCTOR'] },
+                },
                 select: { id: true, email: true },
                 take: 500,
             })).filter(teacher => !isOwnerTeacherEmail(teacher.email, ownerEmails))
@@ -130,29 +146,34 @@ export async function POST(request: NextRequest) {
             let changedStorage = 0
             let changedTimeline = 0
             for (const teacher of teachers) {
-                const record = parseTeacherStorageRecord(
-                    byKey.get(teacherStorageConfigKey(teacher.id)),
-                )
-                if (record.enabledByAdmin !== body.enabled) {
-                    await writeTeacherStorage(teacher.id, {
-                        ...record,
-                        enabledByAdmin: body.enabled,
-                    })
-                    changedStorage++
+                if (feature === 'storage' || feature === 'both') {
+                    const record = parseTeacherStorageRecord(
+                        byKey.get(teacherStorageConfigKey(teacher.id)),
+                    )
+                    if (record.enabledByAdmin !== body.enabled) {
+                        await writeTeacherStorage(teacher.id, {
+                            ...record,
+                            enabledByAdmin: body.enabled,
+                        })
+                        changedStorage++
+                    }
                 }
-                const timeline = parseLessonTimelineTeacherRecord(
-                    byKey.get(lessonTimelineTeacherConfigKey(teacher.id)),
-                )
-                if (timeline.enabledByAdmin !== body.enabled) {
-                    await writeLessonTimelineTeacher(teacher.id, {
-                        enabledByAdmin: body.enabled,
-                    })
-                    changedTimeline++
+                if (feature === 'timeline' || feature === 'both') {
+                    const timeline = parseLessonTimelineTeacherRecord(
+                        byKey.get(lessonTimelineTeacherConfigKey(teacher.id)),
+                    )
+                    if (timeline.enabledByAdmin !== body.enabled) {
+                        await writeLessonTimelineTeacher(teacher.id, {
+                            enabledByAdmin: body.enabled,
+                        })
+                        changedTimeline++
+                    }
                 }
             }
             return NextResponse.json({
                 success: true,
                 enabled: body.enabled,
+                feature,
                 total: teachers.length,
                 changedStorage,
                 changedTimeline,
