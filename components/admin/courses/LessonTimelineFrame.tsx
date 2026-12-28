@@ -60,6 +60,7 @@ interface TimelineData {
     lessonAssignmentContents: Record<string, string>
     lessonImageModes: Record<string, 'off' | 'optional' | 'required'>
     imageMode: 'off' | 'optional' | 'required'
+    imageVisible: boolean
     storageConfigured: boolean
     lessons: {
         id: string
@@ -355,17 +356,19 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                 if (!assignmentResponse.ok) {
                     throw new Error(assignmentJson?.error || 'Không lưu được bài tập của buổi.')
                 }
-                const imageResponse = await fetch('/api/assignment-images/settings', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        lessonId: editorSession.lessonId,
-                        mode: editorImageMode === 'inherit' ? null : editorImageMode,
-                    }),
-                })
-                if (!imageResponse.ok) {
-                    const imageJson = await imageResponse.json().catch(() => null)
-                    throw new Error(imageJson?.error || 'Không lưu được chế độ up ảnh của buổi.')
+                if (data.imageVisible) {
+                    const imageResponse = await fetch('/api/assignment-images/settings', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            lessonId: editorSession.lessonId,
+                            mode: editorImageMode === 'inherit' ? null : editorImageMode,
+                        }),
+                    })
+                    if (!imageResponse.ok) {
+                        const imageJson = await imageResponse.json().catch(() => null)
+                        throw new Error(imageJson?.error || 'Không lưu được chế độ up ảnh của buổi.')
+                    }
                 }
                 // Đồng bộ ngay từ kết quả máy chủ vừa lưu, không tải lại khung.
                 const lessonId = editorSession.lessonId
@@ -522,7 +525,9 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                         key: 'default',
                         label: `Bài tập mặc định: ${data.courseDefault.enabled ? 'đang bật' : 'đang tắt'}`,
                     },
-                    { key: 'images', label: IMAGE_LABELS[data.imageMode].replace('Ảnh:', 'Ảnh minh chứng:') },
+                    ...(data.imageVisible
+                        ? [{ key: 'images' as const, label: IMAGE_LABELS[data.imageMode].replace('Ảnh:', 'Ảnh minh chứng:') }]
+                        : []),
                 ] as { key: 'auto' | 'default' | 'images'; label: string }[]).map(item => (
                     <button
                         key={item.key}
@@ -588,7 +593,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                             : current)}
                     />
                 </div>
-                <div className={openSetting === 'images' ? '' : 'hidden'}>
+                <div className={openSetting === 'images' && data.imageVisible ? '' : 'hidden'}>
                     <AssignmentImagesCourseSetting
                         key={`images-${dataVersion}`}
                         courseId={courseId}
@@ -855,13 +860,15 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                                 {session.hasVideo && (
                                     <Video aria-label="Có video" className="h-3.5 w-3.5 shrink-0 text-gray-400" />
                                 )}
-                                <span
-                                    title={IMAGE_LABELS[data.imageMode]}
-                                    className="hidden shrink-0 items-center gap-1 text-[12.5px] font-medium text-gray-500 lg:flex"
-                                >
-                                    <ImageIcon className="h-3.5 w-3.5" />
-                                    {IMAGE_LABELS[data.imageMode].replace('Ảnh: ', '')}
-                                </span>
+                                {data.imageVisible && (
+                                    <span
+                                        title={IMAGE_LABELS[data.imageMode]}
+                                        className="hidden shrink-0 items-center gap-1 text-[12.5px] font-medium text-gray-500 lg:flex"
+                                    >
+                                        <ImageIcon className="h-3.5 w-3.5" />
+                                        {IMAGE_LABELS[data.imageMode].replace('Ảnh: ', '')}
+                                    </span>
+                                )}
                                 <span className={`shrink-0 rounded-full px-2 py-0.5 text-[12.5px] font-bold ${session.state === 'created'
                                     ? 'bg-green-100 text-green-800'
                                     : session.state === 'hidden'
@@ -956,6 +963,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                                             <option value="none">Không giao bài tập</option>
                                         </select>
                                     </div>
+                                    {data.imageVisible && (
                                     <div>
                                         <label className={labelClass} htmlFor="timeline-editor-image-mode">
                                             Up ảnh nộp bài của buổi này
@@ -975,6 +983,7 @@ export function LessonTimelineFrame({ courseId }: { courseId: number }) {
                                             <option value="required">Bắt buộc nộp ảnh</option>
                                         </select>
                                     </div>
+                                    )}
                                 </div>
                             )}
                             {showStudentPreview && (

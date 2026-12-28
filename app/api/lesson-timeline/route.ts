@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { canManageCourse, getCourseAuthContext } from '@/lib/course/permissions'
-import { isAssignmentImagesOwnerCourse } from '@/lib/assignment-images/server'
+import { isLessonTimelineEnabledForCourse } from '@/lib/lesson-timeline/server'
 import { lessonModeConfigKey, readCourseImageMode } from '@/lib/assignment-images/server'
 import { parseStoredMode } from '@/lib/assignment-images/shared'
 import { courseImageStorageStatus } from '@/lib/assignment-storage/server'
@@ -40,7 +40,7 @@ async function requireManageOwnerCourse(courseId: number) {
     if (!canManageCourse(ctx, course.teacherId)) {
         return { error: 'Bạn không có quyền thao tác khóa học này' as const, status: 403 }
     }
-    if (!(await isAssignmentImagesOwnerCourse(courseId))) {
+    if (!(await isLessonTimelineEnabledForCourse(courseId))) {
         return { error: 'not-owner' as const, status: 403 }
     }
     return { error: null, status: 200 }
@@ -130,6 +130,9 @@ export async function GET(request: NextRequest) {
             lessonAssignmentContents,
             lessonImageModes,
             imageMode: imageMode ?? 'off',
+            // Mục up ảnh chỉ hiện khi giảng viên cũng được bật kho ảnh;
+            // bật riêng lịch buổi học thì khung không có mục ảnh.
+            imageVisible: storage.visible,
             storageConfigured: storage.storageConfigured,
             lessons,
         })

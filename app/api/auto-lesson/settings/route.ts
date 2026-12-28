@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { canManageCourse, getCourseAuthContext } from '@/lib/course/permissions'
-import { isAssignmentImagesOwnerCourse } from '@/lib/assignment-images/server'
+import { isLessonTimelineEnabledForCourse } from '@/lib/lesson-timeline/server'
 import {
     autoLessonSettingsKey,
     autoLessonStatus,
     ensureAutoLessonForCourse,
-    invalidateAutoLessonCache,
     readAutoLessonSettings,
 } from '@/lib/auto-lesson/server'
 import { validateAutoLessonSettings } from '@/lib/auto-lesson/shared'
@@ -30,7 +29,7 @@ async function requireManageOwnerCourse(courseId: number) {
     if (!canManageCourse(ctx, course.teacherId)) {
         return { error: 'Bạn không có quyền thao tác khóa học này' as const, status: 403 }
     }
-    if (!(await isAssignmentImagesOwnerCourse(courseId))) {
+    if (!(await isLessonTimelineEnabledForCourse(courseId))) {
         return { error: 'not-owner' as const, status: 403 }
     }
     return { error: null, status: 200 }
@@ -86,8 +85,6 @@ export async function POST(request: NextRequest) {
             create: { key, value: validated.settings as any },
             update: { value: validated.settings as any },
         })
-        // Cài đặt vừa lưu phải áp ngay, không chờ cache 60 giây hết hạn.
-        invalidateAutoLessonCache(courseId)
         // Vừa bật lịch mà đã tới giờ tạo thì tạo luôn bài đến hạn.
         await ensureAutoLessonForCourse(courseId).catch(error => {
             console.error('[auto-lesson] lazy ensure error:', error)

@@ -143,4 +143,19 @@ result = timeline.projectTimeline({
 assert.equal(result.sessions[0].date, '2026-12-28')
 assert.equal(result.sessions[1].date, '2027-01-04')
 
+// Cờ mở tính năng theo giảng viên: chỉ bật khi quản trị bật đúng true,
+// dữ liệu lạ/thiếu đều coi như chưa bật (khóa giữ giao diện cũ)
+assert.equal(timeline.lessonTimelineTeacherConfigKey(7), 'lesson-timeline:teacher:7')
+assert.deepEqual(timeline.parseLessonTimelineTeacherRecord({ enabledByAdmin: true }), {
+    enabledByAdmin: true,
+})
+assert.deepEqual(timeline.parseLessonTimelineTeacherRecord({ enabledByAdmin: false }), {
+    enabledByAdmin: false,
+})
+assert.deepEqual(timeline.parseLessonTimelineTeacherRecord(null), { enabledByAdmin: false })
+assert.deepEqual(timeline.parseLessonTimelineTeacherRecord('bat'), { enabledByAdmin: false })
+assert.deepEqual(timeline.parseLessonTimelineTeacherRecord({ enabledByAdmin: 'true' }), {
+    enabledByAdmin: false,
+})
+
 console.log('test-lesson-timeline: ok')
