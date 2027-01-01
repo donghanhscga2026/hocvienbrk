@@ -62,7 +62,7 @@ export function categoryForPath(path: string): InventoryCategory {
   return categoryForFolder(topFolder(path))
 }
 
-export type InventoryFile = { path: string; size: number; createdAt?: string | null }
+export type InventoryFile = { path: string; size: number; createdAt?: string | null; updatedAt?: string | null }
 
 export type InventoryRow = InventoryCategory & {
   fileCount: number
@@ -76,6 +76,10 @@ export type InventoryRow = InventoryCategory & {
   orphanCount: number | null
   referencedSize: number | null
   orphanSize: number | null
+  /** Số file còn trên Supabase đã có bản trong kho chung (theo bản đồ đối chiếu). */
+  migratedCount: number
+  /** Số file thuộc loại chuyển được nhưng chưa chuyển. */
+  unmigratedCount: number
 }
 
 const MAX_SAMPLES = 5
@@ -84,7 +88,7 @@ const MAX_SAMPLES = 5
  * Gom file theo thư mục cấp một. `referencedPaths` là tập đường dẫn tìm thấy
  * trong dữ liệu; truyền null khi không kiểm tra được tham chiếu.
  */
-export function aggregateInventory(files: InventoryFile[], referencedPaths: ReadonlySet<string> | null): InventoryRow[] {
+export function aggregateInventory(files: InventoryFile[], referencedPaths: ReadonlySet<string> | null, migratedPaths: ReadonlySet<string> = new Set()): InventoryRow[] {
   const rows = new Map<string, InventoryRow>()
   for (const file of files) {
     const category = categoryForPath(file.path)
@@ -94,6 +98,7 @@ export function aggregateInventory(files: InventoryFile[], referencedPaths: Read
         ...category, fileCount: 0, totalSize: 0, oldest: null, newest: null, samples: [],
         referencedCount: referencedPaths ? 0 : null, orphanCount: referencedPaths ? 0 : null,
         referencedSize: referencedPaths ? 0 : null, orphanSize: referencedPaths ? 0 : null,
+        migratedCount: 0, unmigratedCount: 0,
       }
       rows.set(category.folder, row)
     }
@@ -106,6 +111,8 @@ export function aggregateInventory(files: InventoryFile[], referencedPaths: Read
       if (!row.oldest || created < row.oldest) row.oldest = created
       if (!row.newest || created > row.newest) row.newest = created
     }
+    if (migratedPaths.has(file.path)) row.migratedCount += 1
+    else if (category.kind === 'candidate') row.unmigratedCount += 1
     if (referencedPaths) {
       if (referencedPaths.has(file.path)) {
         row.referencedCount = (row.referencedCount || 0) + 1

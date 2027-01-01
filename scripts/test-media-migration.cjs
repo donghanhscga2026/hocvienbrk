@@ -110,7 +110,20 @@ assert.match(ui, /cạnh tối đa 1600px/)
 // đổi tham chiếu từ địa chỉ kho chung cũ, đánh dấu đã kiểm tra.
 assert.match(engine, /compressionChecked/)
 assert.match(engine, /recompressMigratedFile/)
-assert.match(engine, /updateReferences\(oldPath, newUrl, oldUrl\)/)
+assert.match(engine, /extraOldUrl: oldUrl/, 'nén lại đổi tham chiếu từ địa chỉ kho chung cũ')
 assert.match(ui, /đã chuyển trước đó mà chưa nén cũng được nén lại/)
+
+// Đợt chuyển nhỏ + chuyển riêng ảnh đã chọn + gom rà tham chiếu một lần
+// cho cả đợt, ảnh đã rà xong bị bỏ qua ngay không rà lại.
+assert.match(engine, /MIGRATION_BATCH_MAX_FILES/)
+assert.match(engine, /shouldStartNextMigrationFile/)
+assert.match(engine, /sanitizeSelectedPaths\(input\.paths, MIGRATE_SELECTED_MAX\)/)
+assert.match(engine, /updateReferencesBatch\(referenceUpdates\)/)
+assert.match(engine, /referencesUpdatedAt/)
+assert.match(engine, /processedPaths/)
+assert.doesNotMatch(engine, /await updateReferences\(/, 'không rà tham chiếu riêng cho từng ảnh nữa')
+assert.match(route, /paths: body\?\.paths/)
+assert.match(ui, /Chuyển tiếp/)
+assert.match(ui, /Tự thử lại sau/)
 
 console.log('test-media-migration: ok')
