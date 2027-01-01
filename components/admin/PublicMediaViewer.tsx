@@ -38,6 +38,13 @@ type DeleteResult = {
     references?: { type: string; id: string; title?: string; href?: string }[]
 }
 
+type UsageReference = { type: string; id: string; title?: string; href?: string }
+type UsageInfo = {
+    status: 'used' | 'unused' | 'unknown'
+    references: UsageReference[]
+}
+type UsageFilter = 'all' | 'used' | 'unused'
+
 function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
@@ -49,6 +56,67 @@ function fileDate(value: string | null): string {
     return value && Number.isFinite(Date.parse(value))
         ? new Date(value).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
         : 'chưa rõ ngày'
+}
+
+function UsageBadge({ info }: { info?: UsageInfo }) {
+    if (!info) {
+        return (
+            <span className="mt-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                Đang kiểm tra…
+            </span>
+        )
+    }
+    if (info.status === 'unused') {
+        return (
+            <span className="mt-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                Chưa thấy dùng
+            </span>
+        )
+    }
+    if (info.status === 'unknown') {
+        return (
+            <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                Chưa kiểm tra được
+            </span>
+        )
+    }
+    const shown = info.references.slice(0, 2)
+    const rest = info.references.slice(2)
+    const renderRef = (ref: UsageReference, index: number) => (
+        <span key={`${ref.type}-${ref.id}-${index}`}>
+            {index > 0 ? '; ' : ''}
+            {ref.href ? (
+                <a className="underline" href={ref.href}>
+                    {ref.type}
+                    {ref.title ? `: ${ref.title}` : ''}
+                </a>
+            ) : (
+                <>
+                    {ref.type}
+                    {ref.title ? `: ${ref.title}` : ''}
+                </>
+            )}
+        </span>
+    )
+    return (
+        <span className="mt-1 block">
+            <span className="inline-block rounded-full bg-teal-100 px-2 py-0.5 text-xs font-medium text-teal-800">
+                Đang dùng
+            </span>
+            <span className="mt-0.5 block text-xs leading-5 text-slate-600">
+                {shown.map(renderRef)}
+                {rest.length > 0 && (
+                    <details className="inline">
+                        <summary className="inline cursor-pointer underline">
+                            {' '}
+                            và {rest.length} nơi nữa
+                        </summary>
+                        <span className="block">{rest.map(renderRef)}</span>
+                    </details>
+                )}
+            </span>
+        </span>
+    )
 }
 
 /**
@@ -68,7 +136,12 @@ export default function PublicMediaViewer() {
     const [confirming, setConfirming] = useState<Item[]>([])
     const [deleting, setDeleting] = useState(false)
     const [deleteResults, setDeleteResults] = useState<DeleteResult[]>([])
+    const [usage, setUsage] = useState<Record<string, UsageInfo>>({})
+    const [usageLoading, setUsageLoading] = useState(false)
+    const [usageFilter, setUsageFilter] = useState<UsageFilter>('all')
+    const [previewKey, setPreviewKey] = useState('')
     const requestId = useRef(0)
+    const usageRequested = useRef<Set<string>>(new Set())
 
     const load = useCallback(
         async (offset: number, append: boolean) => {
@@ -115,6 +188,62 @@ export default function PublicMediaViewer() {
         const timer = setTimeout(() => void load(0, false), 300)
         return () => clearTimeout(timer)
     }, [load])
+
+    // Quét nhãn đang dùng cho các ảnh đang hiện, theo từng trang đã tải;
+    // ảnh đã có nhãn thì không quét lại trong cùng lượt mở trang.
+    useEffect(() => {
+        const pending = items
+            .map(item => item.key)
+            .filter(key => !usageRequested.current.has(key))
+        if (!pending.length) return
+        for (const key of pending) usageRequested.current.add(key)
+        let cancelled = false
+        setUsageLoading(true)
+        void (async () => {
+            try {
+                for (let index = 0; index < pending.length; index += 60) {
+                    const chunk = pending.slice(index, index + 60)
+                    const response = await fetch('/api/public-media/usage', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ keys: chunk }),
+                        signal: AbortSignal.timeout(90000),
+                    })
+                    const body = (await response.json().catch(() => null)) as {
+                        results?: { key: string; status: UsageInfo['status']; references: UsageReference[] }[]
+                    } | null
+                    if (cancelled) return
+                    if (!response.ok || !body?.results) throw new Error('usage')
+                    setUsage(previous => {
+                        const next = { ...previous }
+                        for (const result of body.results ?? []) {
+                            next[result.key] = {
+                                status: result.status,
+                                references: result.references ?? [],
+                            }
+                        }
+                        return next
+                    })
+                }
+            } catch {
+                if (!cancelled) {
+                    // Quét lỗi thì gắn "chưa kiểm tra được", không gắn chưa dùng.
+                    setUsage(previous => {
+                        const next = { ...previous }
+                        for (const key of pending) {
+                            if (!next[key]) next[key] = { status: 'unknown', references: [] }
+                        }
+                        return next
+                    })
+                }
+            } finally {
+                if (!cancelled) setUsageLoading(false)
+            }
+        })()
+        return () => {
+            cancelled = true
+        }
+    }, [items])
 
     async function copyUrl(item: Item) {
         const absolute = `${window.location.origin}${item.url}`
@@ -176,14 +305,78 @@ export default function PublicMediaViewer() {
 
     const summary = data?.summary ?? []
     const totalSize = summary.reduce((sum, row) => sum + row.sizeBytes, 0)
+    const usedCount = items.filter(item => usage[item.key]?.status === 'used').length
+    const unusedItems = items.filter(item => usage[item.key]?.status === 'unused')
+    const unknownCount = items.filter(
+        item => usage[item.key]?.status === 'unknown',
+    ).length
+    const visibleItems =
+        usageFilter === 'all'
+            ? items
+            : items.filter(item => usage[item.key]?.status === usageFilter)
+
+    function selectUnused() {
+        setSelected(previous => {
+            const next = [...previous]
+            for (const item of unusedItems) {
+                if (next.length >= 20) break
+                if (!next.includes(item.key)) next.push(item.key)
+            }
+            return next
+        })
+    }
+
+    const allVisibleSelected =
+        visibleItems.length > 0 &&
+        visibleItems.every(item => selected.includes(item.key))
+
+    function toggleSelectAllVisible() {
+        if (allVisibleSelected) {
+            const visibleKeys = new Set(visibleItems.map(item => item.key))
+            setSelected(previous => previous.filter(key => !visibleKeys.has(key)))
+            return
+        }
+        // Trần xóa một lượt là 20 ảnh: chọn tất cả đang hiện nhưng dừng ở
+        // trần này, xóa xong chọn tiếp lượt sau.
+        setSelected(previous => {
+            const next = [...previous]
+            for (const item of visibleItems) {
+                if (next.length >= 20) break
+                if (!next.includes(item.key)) next.push(item.key)
+            }
+            return next
+        })
+    }
+
+    const previewIndex = visibleItems.findIndex(item => item.key === previewKey)
+    const previewItem = previewIndex >= 0 ? visibleItems[previewIndex] : null
+
+    useEffect(() => {
+        if (!previewItem) return
+        function onKey(event: KeyboardEvent) {
+            if (event.key === 'Escape') setPreviewKey('')
+            if (event.key === 'ArrowLeft' && previewIndex > 0) {
+                setPreviewKey(visibleItems[previewIndex - 1].key)
+            }
+            if (
+                event.key === 'ArrowRight' &&
+                previewIndex < visibleItems.length - 1
+            ) {
+                setPreviewKey(visibleItems[previewIndex + 1].key)
+            }
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+    }, [previewItem, previewIndex, visibleItems])
 
     return (
         <div className="mx-auto w-full max-w-6xl p-4 text-slate-800">
             <h1 className="text-xl font-semibold">Kho ảnh chung</h1>
             <p className="mt-1 text-sm text-slate-600">
                 Ảnh bìa khóa học, ảnh đại diện, ảnh bài giảng và ảnh bình luận đang
-                nằm trong kho chung. Chỉ quản trị thấy được; xóa ảnh sẽ kiểm tra
-                nơi đang dùng trước, ảnh đang dùng không xóa được.
+                nằm trong kho chung. Chỉ quản trị thấy được; mỗi ảnh có nhãn
+                đang dùng hay chưa thấy dùng, xóa ảnh vẫn kiểm tra lại nơi
+                đang dùng trước, ảnh đang dùng không xóa được.
             </p>
 
             {data && !data.configured && (
@@ -241,6 +434,55 @@ export default function PublicMediaViewer() {
                             {data.truncated
                                 ? ' · kho còn nhiều ảnh hơn một lượt xem, danh sách dưới đây chưa đủ hết'
                                 : ''}
+                        </span>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setUsageFilter('all')}
+                            className={usageFilter === 'all' ? activeButton : button}
+                        >
+                            Tất cả đã tải ({items.length})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setUsageFilter('used')}
+                            className={usageFilter === 'used' ? activeButton : button}
+                        >
+                            Đang dùng ({usedCount})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setUsageFilter('unused')}
+                            className={usageFilter === 'unused' ? activeButton : button}
+                        >
+                            Chưa thấy dùng ({unusedItems.length})
+                        </button>
+                        <button
+                            type="button"
+                            disabled={!unusedItems.length || deleting}
+                            onClick={selectUnused}
+                            className={button}
+                        >
+                            Chọn ảnh chưa thấy dùng (tối đa 20)
+                        </button>
+                        <button
+                            type="button"
+                            disabled={!visibleItems.length || deleting}
+                            onClick={toggleSelectAllVisible}
+                            className={button}
+                        >
+                            {allVisibleSelected
+                                ? 'Bỏ chọn tất cả đang hiện'
+                                : `Chọn tất cả đang hiện (${Math.min(visibleItems.length, 20)}/${visibleItems.length}, tối đa 20)`}
+                        </button>
+                        <span className="text-sm text-slate-600">
+                            {usageLoading
+                                ? 'Đang kiểm tra nơi đang dùng…'
+                                : unknownCount
+                                  ? `${unknownCount} ảnh chưa kiểm tra được`
+                                  : ''}
                         </span>
                     </div>
 
@@ -306,13 +548,13 @@ export default function PublicMediaViewer() {
                         </div>
                     )}
 
-                    {items.length === 0 && !loading ? (
+                    {visibleItems.length === 0 && !loading ? (
                         <p className="mt-6 text-sm text-slate-600">
                             Chưa có ảnh nào khớp lựa chọn này.
                         </p>
                     ) : (
                         <ul className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                            {items.map(item => (
+                            {visibleItems.map(item => (
                                 <li
                                     key={item.key}
                                     className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-2"
@@ -328,14 +570,21 @@ export default function PublicMediaViewer() {
                                         onChange={() => toggleSelected(item.key)}
                                         className="h-5 w-5 shrink-0"
                                     />
-                                    {/* Ảnh xem trước lấy qua route phát ảnh của web. */}
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img
-                                        src={item.url}
-                                        alt={item.filename}
-                                        loading="lazy"
-                                        className="h-14 w-14 shrink-0 rounded-md object-cover"
-                                    />
+                                    <button
+                                        type="button"
+                                        aria-label={`Xem lớn ảnh ${item.filename}`}
+                                        onClick={() => setPreviewKey(item.key)}
+                                        className="shrink-0 rounded-md"
+                                    >
+                                        {/* Ảnh xem trước lấy qua route phát ảnh của web. */}
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                            src={item.url}
+                                            alt={item.filename}
+                                            loading="lazy"
+                                            className="h-14 w-14 rounded-md object-cover"
+                                        />
+                                    </button>
                                     <div className="min-w-0 flex-1">
                                         <p className="truncate text-sm font-medium" title={item.key}>
                                             {item.filename}
@@ -343,6 +592,7 @@ export default function PublicMediaViewer() {
                                         <p className="text-xs text-slate-500">
                                             {formatBytes(item.sizeBytes)} · {fileDate(item.lastModified)}
                                         </p>
+                                        <UsageBadge info={usage[item.key]} />
                                     </div>
                                     <button
                                         type="button"
@@ -379,6 +629,92 @@ export default function PublicMediaViewer() {
                         </div>
                     )}
                 </>
+            )}
+
+            {previewItem && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3"
+                    onClick={() => setPreviewKey('')}
+                >
+                    <div
+                        className="max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-4 text-slate-800"
+                        onClick={event => event.stopPropagation()}
+                    >
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                                <p className="break-all text-sm font-semibold">
+                                    {previewItem.filename}
+                                </p>
+                                <p className="text-xs text-slate-500">
+                                    {formatBytes(previewItem.sizeBytes)} ·{' '}
+                                    {fileDate(previewItem.lastModified)} · ảnh{' '}
+                                    {previewIndex + 1}/{visibleItems.length}
+                                </p>
+                                <UsageBadge info={usage[previewItem.key]} />
+                            </div>
+                            <button
+                                type="button"
+                                aria-label="Đóng xem ảnh lớn"
+                                onClick={() => setPreviewKey('')}
+                                className={button}
+                            >
+                                Đóng
+                            </button>
+                        </div>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                            src={previewItem.url}
+                            alt={previewItem.filename}
+                            className="mx-auto mt-3 max-h-[62vh] w-auto max-w-full rounded-lg object-contain"
+                        />
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex gap-2">
+                                <button
+                                    type="button"
+                                    disabled={previewIndex <= 0}
+                                    onClick={() =>
+                                        setPreviewKey(visibleItems[previewIndex - 1].key)
+                                    }
+                                    className={button}
+                                >
+                                    Ảnh trước
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={previewIndex >= visibleItems.length - 1}
+                                    onClick={() =>
+                                        setPreviewKey(visibleItems[previewIndex + 1].key)
+                                    }
+                                    className={button}
+                                >
+                                    Ảnh sau
+                                </button>
+                            </div>
+                            <div className="flex gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => void copyUrl(previewItem)}
+                                    className={button}
+                                >
+                                    {copied === previewItem.key
+                                        ? 'Đã chép'
+                                        : 'Chép địa chỉ'}
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={deleting}
+                                    onClick={() => {
+                                        setPreviewKey('')
+                                        setConfirming([previewItem])
+                                    }}
+                                    className={dangerButton}
+                                >
+                                    Xóa ảnh này
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             )}
 
             {confirming.length > 0 && (
