@@ -57,10 +57,10 @@ interface SignedRequest {
     headers: Record<string, string>
 }
 
-/** Ký một yêu cầu GET/PUT/DELETE gửi kèm header Authorization. */
+/** Ký một yêu cầu GET/HEAD/PUT/DELETE gửi kèm header Authorization. */
 export function signB2Request(params: {
     config: B2Config
-    method: 'GET' | 'PUT' | 'DELETE'
+    method: 'GET' | 'HEAD' | 'PUT' | 'DELETE'
     key: string
     query?: Record<string, string>
     payloadHash: string

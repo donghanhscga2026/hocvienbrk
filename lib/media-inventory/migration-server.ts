@@ -1,0 +1,312 @@
+import 'server-only'
+import { createHash } from 'node:crypto'
+import { Prisma } from '@prisma/client'
+import prisma from '@/lib/prisma'
+import { mediaStorage } from '@/lib/admin-media'
+import { publicMediaConfig } from '@/lib/public-media/server'
+import { publicMediaUrl } from '@/lib/public-media/shared'
+import { putB2Object, signB2Request, type B2Config } from '@/lib/assignment-images/b2'
+import {
+  collisionKeyFor,
+  contentTypeForImagePath,
+  destinationKeyFor,
+  isMigratableImagePath,
+  replaceOldReferences,
+  sanitizeMigrationFolders,
+  type MigratableFolder,
+} from './migration-shared'
+
+/**
+ * Chuyển ảnh cũ Supabase -> kho Backblaze chung, theo đợt nhỏ để không chạm
+ * giới hạn thời gian của Vercel. Giao diện gọi lặp lại với con trỏ vị trí;
+ * chạy lại từ đầu cũng an toàn vì file đã chuyển có bản đồ đối chiếu trong
+ * SystemConfig (`media-migration:<băm đường dẫn cũ>`) và bị bỏ qua, chỉ còn
+ * rà lại tham chiếu trong dữ liệu cho chắc.
+ *
+ * Không bao giờ xóa bản gốc trên Supabase trong tính năng này: quay lui là
+ * thay địa chỉ mới về địa chỉ cũ theo bản đồ đối chiếu.
+ */
+
+const MAX_FILES_PER_BATCH = 8
+const BATCH_DEADLINE_MS = 25000
+const MAX_LISTED_FILES = 30000
+const MAX_DEPTH = 8
+const PLACEHOLDER = '.emptyFolderPlaceholder'
+const MAPPING_PREFIX = 'media-migration:'
+
+export type MigrationFailure = { path: string; error: string }
+export type MigrationBatchResult = {
+  bucket: string
+  migrated: number
+  skipped: number
+  failed: number
+  failures: MigrationFailure[]
+  perCategory: Record<string, { migrated: number; skipped: number; failed: number }>
+  /** Đường dẫn cuối đã xử lý trong đợt; gửi lại ở đợt sau. Null khi hết. */
+  nextCursor: string | null
+  /** Số file còn lại sau con trỏ trong các loại đã chọn. */
+  remaining: number
+  done: boolean
+}
+
+export class MigrationConfigError extends Error {}
+
+function mappingKey(oldPath: string): string {
+  return MAPPING_PREFIX + createHash('sha256').update(oldPath).digest('hex')
+}
+function shortHash(oldPath: string): string {
+  return createHash('sha256').update(oldPath).digest('hex').slice(0, 8)
+}
+
+type ListedFile = { path: string; size: number }
+
+async function listCategoryFiles(folders: MigratableFolder[]): Promise<ListedFile[]> {
+  const storage = mediaStorage()
+  const files: ListedFile[] = []
+  const queue = [...folders] as string[]
+  const seen = new Set(queue)
+  while (queue.length && files.length < MAX_LISTED_FILES) {
+    const folder = queue.shift() as string
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await storage.list(folder, {
+        limit: 1000, offset, sortBy: { column: 'name', order: 'asc' },
+      })
+      if (error) throw error
+      const entries = (data || []) as { id: string | null; name: string; metadata?: { size?: number } | null }[]
+      for (const entry of entries) {
+        const path = `${folder}/${entry.name}`
+        if (!entry.id) {
+          if (path.split('/').length <= MAX_DEPTH && !seen.has(path)) {
+            seen.add(path)
+            queue.push(path)
+          }
+          continue
+        }
+        if (entry.name === PLACEHOLDER) continue
+        files.push({ path, size: Number(entry.metadata?.size || 0) })
+        if (files.length >= MAX_LISTED_FILES) break
+      }
+      if (entries.length < 1000) break
+    }
+  }
+  return files.sort((a, b) => a.path.localeCompare(b.path))
+}
+
+async function headB2Object(config: B2Config, key: string): Promise<{ size: number } | null> {
+  const signed = signB2Request({
+    config, method: 'HEAD', key,
+    payloadHash: createHash('sha256').update('').digest('hex'),
+  })
+  const response = await fetch(signed.url, { method: 'HEAD', headers: signed.headers })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`Không kiểm tra được kho chung (mã ${response.status}).`)
+  return { size: Number(response.headers.get('content-length') || 0) }
+}
+
+// Nguồn dữ liệu được rà tham chiếu. Payment cố ý không có mặt: chứng từ
+// thanh toán riêng tư không liên quan đợt chuyển này. User chỉ cột ảnh đại
+// diện; SystemConfig chỉ cột giá trị và bỏ qua metadata thư viện media cùng
+// chính bản đồ đối chiếu chuyển kho.
+const REFERENCE_TABLES: { table: string; idColumn: string; columns: string[] | null }[] = [
+  { table: 'Course', idColumn: 'id', columns: null },
+  { table: 'Lesson', idColumn: 'id', columns: null },
+  { table: 'Post', idColumn: 'id', columns: null },
+  { table: 'SiteProfile', idColumn: 'id', columns: null },
+  { table: 'LandingPage', idColumn: 'id', columns: null },
+  { table: 'course_pages', idColumn: 'id', columns: null },
+  { table: 'course_sections', idColumn: 'id', columns: null },
+  { table: 'course_page_versions', idColumn: 'id', columns: null },
+  { table: 'course_page_templates', idColumn: 'id', columns: null },
+  { table: 'LessonComment', idColumn: 'id', columns: null },
+  { table: 'SystemConfig', idColumn: 'key', columns: ['value'] },
+  { table: 'User', idColumn: 'id', columns: ['image'] },
+]
+const OPTIONAL_TABLES = new Set(['course_pages', 'course_sections', 'course_page_versions', 'course_page_templates'])
+const SAFE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+type TextColumn = { table: string; idColumn: string; column: string; isJson: boolean }
+let columnCache: { at: number; columns: TextColumn[] } | null = null
+
+async function referenceColumns(): Promise<TextColumn[]> {
+  if (columnCache && Date.now() - columnCache.at < 5 * 60 * 1000) return columnCache.columns
+  const columns: TextColumn[] = []
+  for (const source of REFERENCE_TABLES) {
+    try {
+      const rows = await prisma.$queryRaw<{ column_name: string; data_type: string }[]>(Prisma.sql`
+        SELECT column_name, data_type FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = ${source.table}
+          AND data_type IN ('text', 'character varying', 'json', 'jsonb')`)
+      for (const row of rows) {
+        if (!SAFE_IDENTIFIER.test(row.column_name)) continue
+        if (row.column_name === source.idColumn) continue
+        if (source.columns && !source.columns.includes(row.column_name)) continue
+        columns.push({
+          table: source.table, idColumn: source.idColumn, column: row.column_name,
+          isJson: row.data_type === 'json' || row.data_type === 'jsonb',
+        })
+      }
+    } catch (error) {
+      if (!OPTIONAL_TABLES.has(source.table)) throw error
+    }
+  }
+  columnCache = { at: Date.now(), columns }
+  return columns
+}
+
+function likePattern(value: string): string {
+  return `%${value.replace(/[\\%_]/g, ch => `\\${ch}`)}%`
+}
+
+/** Thay địa chỉ cũ bằng địa chỉ mới trong mọi nguồn đã biết. Trả số chỗ đã thay. */
+async function updateReferences(oldPath: string, newUrl: string): Promise<number> {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || null
+  const columns = await referenceColumns()
+  let replacements = 0
+  for (const { table, idColumn, column, isJson } of columns) {
+    const tableRef = Prisma.raw(`public."${table}"`)
+    const columnRef = Prisma.raw(`"${column}"`)
+    const idRef = Prisma.raw(`"${idColumn}"`)
+    const guard = table === 'SystemConfig'
+      ? Prisma.sql`AND "key" NOT LIKE 'admin-media:%' AND "key" NOT LIKE ${MAPPING_PREFIX + '%'}`
+      : Prisma.empty
+    let rows: { id: string; content: string }[]
+    try {
+      rows = await prisma.$queryRaw<{ id: string; content: string }[]>(Prisma.sql`
+        SELECT ${idRef}::text AS id, ${columnRef}::text AS content FROM ${tableRef}
+        WHERE ${columnRef}::text LIKE ${likePattern(oldPath)} ESCAPE '\\' ${guard}
+        LIMIT 500`)
+    } catch (error) {
+      if (OPTIONAL_TABLES.has(table)) continue
+      throw error
+    }
+    for (const row of rows) {
+      if (!row.content) continue
+      const replaced = replaceOldReferences(row.content, oldPath, supabaseUrl, newUrl)
+      if (!replaced.replacements || replaced.content === row.content) continue
+      if (isJson) {
+        await prisma.$executeRaw(Prisma.sql`
+          UPDATE ${tableRef} SET ${columnRef} = ${replaced.content}::jsonb WHERE ${idRef}::text = ${row.id}`)
+      } else {
+        await prisma.$executeRaw(Prisma.sql`
+          UPDATE ${tableRef} SET ${columnRef} = ${replaced.content} WHERE ${idRef}::text = ${row.id}`)
+      }
+      replacements += replaced.replacements
+    }
+  }
+  return replacements
+}
+
+async function migrateOneFile(file: ListedFile, config: B2Config): Promise<'migrated' | 'skipped'> {
+  const oldPath = file.path
+  const existing = await prisma.systemConfig.findUnique({ where: { key: mappingKey(oldPath) } })
+  const mapped = existing?.value as { newUrl?: string } | null
+  if (mapped?.newUrl) {
+    // Đã chuyển trước đó: chỉ rà lại tham chiếu (phòng lần chạy trước dừng
+    // giữa chừng), không tải lại file.
+    await updateReferences(oldPath, mapped.newUrl)
+    return 'skipped'
+  }
+
+  const hash = shortHash(oldPath)
+  let destKey = destinationKeyFor(oldPath, hash)
+  if (!destKey) throw new Error('Loại file không thuộc diện chuyển kho chung.')
+
+  const { data, error } = await mediaStorage().download(oldPath)
+  if (error || !data) throw new Error('Không tải được file gốc từ Supabase.')
+  const buffer = Buffer.from(await data.arrayBuffer())
+
+  const occupied = await headB2Object(config, destKey)
+  if (occupied && occupied.size !== buffer.length) {
+    const alternate = collisionKeyFor(oldPath, hash)
+    if (!alternate || alternate === destKey) throw new Error('Tên file đích đã bị file khác chiếm trong kho chung.')
+    destKey = alternate
+    const alternateOccupied = await headB2Object(config, destKey)
+    if (alternateOccupied && alternateOccupied.size !== buffer.length) {
+      throw new Error('Tên file đích dự phòng cũng đã bị file khác chiếm trong kho chung.')
+    }
+  }
+  if (!occupied || occupied.size !== buffer.length) {
+    await putB2Object({ config, key: destKey, body: buffer, contentType: contentTypeForImagePath(oldPath) })
+    const verified = await headB2Object(config, destKey)
+    if (!verified || verified.size !== buffer.length) {
+      throw new Error('Tải lên kho chung xong nhưng kiểm tra lại chưa khớp dung lượng.')
+    }
+  }
+
+  const newUrl = publicMediaUrl(destKey)
+  // Ghi bản đồ đối chiếu trước khi đổi tham chiếu: dừng giữa chừng ở đâu
+  // cũng chạy tiếp được và quay lui được.
+  await prisma.systemConfig.upsert({
+    where: { key: mappingKey(oldPath) },
+    create: {
+      key: mappingKey(oldPath),
+      value: {
+        oldPath, newKey: destKey, newUrl, bucket: config.bucket,
+        category: oldPath.split('/')[0], size: buffer.length,
+        migratedAt: new Date().toISOString(),
+      },
+    },
+    update: {
+      value: {
+        oldPath, newKey: destKey, newUrl, bucket: config.bucket,
+        category: oldPath.split('/')[0], size: buffer.length,
+        migratedAt: new Date().toISOString(),
+      },
+    },
+  })
+  await updateReferences(oldPath, newUrl)
+  return 'migrated'
+}
+
+export async function migrateMediaBatch(input: { folders: unknown; cursor?: unknown }): Promise<MigrationBatchResult> {
+  const folders = sanitizeMigrationFolders(input.folders)
+  if (!folders.length) {
+    throw new MigrationConfigError('Chưa chọn loại ảnh nào được phép chuyển. Ảnh chứng từ thanh toán và file hệ thống không chuyển.')
+  }
+  const config = publicMediaConfig()
+  if (!config) {
+    throw new MigrationConfigError('Kho ảnh chung chưa được nối (thiếu cấu hình B2_PUBLIC_* trên Vercel) nên chưa chuyển được.')
+  }
+  const cursor = typeof input.cursor === 'string' && input.cursor ? input.cursor : null
+  const files = await listCategoryFiles(folders)
+  const pending = cursor ? files.filter(file => file.path > cursor) : files
+
+  const result: MigrationBatchResult = {
+    bucket: config.bucket, migrated: 0, skipped: 0, failed: 0, failures: [],
+    perCategory: {}, nextCursor: null, remaining: pending.length, done: false,
+  }
+  const bump = (path: string, field: 'migrated' | 'skipped' | 'failed') => {
+    const folder = path.split('/')[0]
+    result.perCategory[folder] = result.perCategory[folder] || { migrated: 0, skipped: 0, failed: 0 }
+    result.perCategory[folder][field] += 1
+    result[field] += 1
+  }
+
+  const deadline = Date.now() + BATCH_DEADLINE_MS
+  let attempted = 0
+  let index = 0
+  for (; index < pending.length; index++) {
+    const file = pending[index]
+    if (!isMigratableImagePath(file.path)) {
+      bump(file.path, 'skipped')
+      result.nextCursor = file.path
+      continue
+    }
+    if (attempted >= MAX_FILES_PER_BATCH || Date.now() >= deadline) break
+    attempted += 1
+    try {
+      bump(file.path, await migrateOneFile(file, config))
+    } catch (error) {
+      bump(file.path, 'failed')
+      result.failures.push({
+        path: file.path,
+        error: error instanceof Error ? error.message : 'Không chuyển được file này.',
+      })
+    }
+    result.nextCursor = file.path
+  }
+  result.remaining = pending.length - index
+  result.done = result.remaining === 0
+  if (result.done) result.nextCursor = null
+  return result
+}
