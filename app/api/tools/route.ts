@@ -33,20 +33,6 @@ export async function GET() {
       url: '/tools/assignment-storage', roles: ['ADMIN', 'TEACHER'], order: 13,
       isActive: true, createdAt: new Date(), updatedAt: new Date(),
     })
-    // Kiểm kê ảnh Supabase theo loại cũng có sẵn trong app, chỉ Admin xem.
-    if (!tools.some(tool => tool.slug === 'media-inventory')) tools.push({
-      id: -6, slug: 'media-inventory', name: 'Kiểm kê ảnh Supabase',
-      description: 'bgIndigo500|Đếm ảnh trong kho Supabase theo loại để chọn loại chuyển kho chung', icon: 'HardDrive',
-      url: '/tools/media-inventory', roles: ['ADMIN'], order: 14,
-      isActive: true, createdAt: new Date(), updatedAt: new Date(),
-    })
-    // Kho ảnh chung cũng có sẵn trong app, chỉ quản trị xem được.
-    if (!tools.some(tool => tool.slug === 'public-media')) tools.push({
-      id: -7, slug: 'public-media', name: 'Kho ảnh chung',
-      description: 'bgTeal500|Xem ảnh bìa, avatar, ảnh bài giảng, ảnh bình luận trong kho chung', icon: 'HardDrive',
-      url: '/tools/public-media', roles: ['ADMIN'], order: 15,
-      isActive: true, createdAt: new Date(), updatedAt: new Date(),
-    })
     if (await getCurrentDeploymentBrand()) {
       const session = await auth()
       const id = session?.user?.id == null ? NaN : Number(session.user.id)
@@ -62,6 +48,13 @@ export async function GET() {
         })
       }
     }
+    // Kho ảnh chung cũng có sẵn trong app, chỉ quản trị xem được.
+    if (!tools.some(tool => tool.slug === 'public-media')) tools.push({
+      id: -7, slug: 'public-media', name: 'Kho ảnh chung',
+      description: 'bgTeal500|Xem ảnh bìa, avatar, ảnh bài giảng, ảnh bình luận trong kho chung', icon: 'HardDrive',
+      url: '/tools/public-media', roles: ['ADMIN'], order: 15,
+      isActive: true, createdAt: new Date(), updatedAt: new Date(),
+    })
     const session = await auth()
     // Kho ảnh nộp bài: quản trị luôn thấy; giảng viên chỉ thấy khi quản trị
     // đã bật tính năng kho ảnh cho họ. Học viên không bao giờ thấy mục này.
@@ -73,7 +66,7 @@ export async function GET() {
         canSeeAssignmentStorage = (await readTeacherStorage(viewerId).catch(() => null))?.enabledByAdmin === true
       }
     }
-    const visibleTools = tools.filter(tool => tool.slug !== 'assignment-storage' || canSeeAssignmentStorage).filter(tool => tool.slug !== 'public-media' || viewerRole === 'ADMIN').filter(tool => tool.slug !== 'media-inventory' || viewerRole === 'ADMIN').filter(tool => !isProfileTool(tool) || canCreateProfile(session?.user?.role)).map(tool => ({
+    const visibleTools = tools.filter(tool => tool.slug !== 'assignment-storage' || canSeeAssignmentStorage).filter(tool => !isProfileTool(tool) || canCreateProfile(session?.user?.role)).map(tool => ({
       ...tool,
       // Công cụ cũ đã được gộp vào tab mặc định của trang Hỗ trợ.
       url: tool.url.split(/[?#]/)[0] === '/tools/account-assistant' ? '/tools/ho-tro' : tool.url,
@@ -82,7 +75,7 @@ export async function GET() {
         ? ['ADMIN', 'TEACHER']
         : normalizeRoles(tool.roles),
     }))
-    return NextResponse.json({ tools: visibleTools }, { headers: { 'Cache-Control': 'private, no-store' } })
+    return NextResponse.json({ tools: visibleTools.filter(tool => tool.slug !== 'public-media' || viewerRole === 'ADMIN') }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error: unknown) {
     console.error('Tools API Error:', error)
     return NextResponse.json({ error: 'Không thể tải danh sách công cụ.' }, { status: 500 })
