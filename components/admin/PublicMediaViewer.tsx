@@ -45,6 +45,8 @@ type UsageInfo = {
 }
 type UsageFilter = 'all' | 'used' | 'unused'
 
+const PAGE_SIZE = 30
+
 function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
@@ -140,11 +142,16 @@ export default function PublicMediaViewer() {
     const [usageLoading, setUsageLoading] = useState(false)
     const [usageFilter, setUsageFilter] = useState<UsageFilter>('all')
     const [previewKey, setPreviewKey] = useState('')
+    const [page, setPage] = useState(1)
+    const [usageTick, setUsageTick] = useState(0)
     const requestId = useRef(0)
     const usageRequested = useRef<Set<string>>(new Set())
 
+    // Đọc danh sách ảnh khớp loại/tìm kiếm một lượt (chỉ thông tin file,
+    // không tải ảnh), rồi phân trang ngay trên trang này. Chuyển trang và
+    // đổi bộ lọc không gọi lại máy chủ.
     const load = useCallback(
-        async (offset: number, append: boolean) => {
+        async () => {
             const id = ++requestId.current
             setLoading(true)
             setMessage('')
@@ -152,7 +159,7 @@ export default function PublicMediaViewer() {
                 const params = new URLSearchParams()
                 if (type) params.set('type', type)
                 if (search.trim()) params.set('search', search.trim())
-                if (offset > 0) params.set('offset', String(offset))
+                params.set('limit', '10000')
                 const response = await fetch(`/api/public-media/list?${params}`, {
                     cache: 'no-store',
                     signal: AbortSignal.timeout(60000),
@@ -166,9 +173,7 @@ export default function PublicMediaViewer() {
                 }
                 if (id !== requestId.current) return
                 setData(body)
-                setItems(previous =>
-                    append ? [...previous, ...(body.items ?? [])] : (body.items ?? []),
-                )
+                setItems(body.items ?? [])
             } catch (error) {
                 if (id === requestId.current) {
                     setMessage(
@@ -185,14 +190,27 @@ export default function PublicMediaViewer() {
     )
 
     useEffect(() => {
-        const timer = setTimeout(() => void load(0, false), 300)
+        const timer = setTimeout(() => void load(), 300)
         return () => clearTimeout(timer)
     }, [load])
 
-    // Quét nhãn đang dùng cho các ảnh đang hiện, theo từng trang đã tải;
-    // ảnh đã có nhãn thì không quét lại trong cùng lượt mở trang.
+    const filteredItems =
+        usageFilter === 'all'
+            ? items
+            : items.filter(item => usage[item.key]?.status === usageFilter)
+    const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE))
+    const currentPage = Math.min(page, totalPages)
+    const pageItems = filteredItems.slice(
+        (currentPage - 1) * PAGE_SIZE,
+        currentPage * PAGE_SIZE,
+    )
+    const pageKeys = pageItems.map(item => item.key).join('\n')
+
+    // Chỉ quét nhãn đang dùng cho ảnh của trang đang xem mà chưa từng kiểm
+    // tra trong phiên này. Kết quả giữ trong bộ nhớ trang: chuyển trang hay
+    // đổi bộ lọc qua lại không kiểm tra lại từ đầu.
     useEffect(() => {
-        const pending = items
+        const pending = pageItems
             .map(item => item.key)
             .filter(key => !usageRequested.current.has(key))
         if (!pending.length) return
@@ -243,7 +261,10 @@ export default function PublicMediaViewer() {
         return () => {
             cancelled = true
         }
-    }, [items])
+        // pageKeys đổi khi chuyển trang/lọc; ảnh đã kiểm tra bị loại khỏi
+        // pending nên không gọi lại máy chủ.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pageKeys, usageTick])
 
     async function copyUrl(item: Item) {
         const absolute = `${window.location.origin}${item.url}`
@@ -293,7 +314,7 @@ export default function PublicMediaViewer() {
             )
             setSelected(previous => previous.filter(key => !deletedKeys.has(key)))
             setConfirming([])
-            if (deletedKeys.size) void load(0, false)
+            if (deletedKeys.size) void load()
         } catch (error) {
             setMessage(
                 error instanceof Error ? error.message : 'Không xóa được ảnh, thử lại sau.',
@@ -310,10 +331,18 @@ export default function PublicMediaViewer() {
     const unknownCount = items.filter(
         item => usage[item.key]?.status === 'unknown',
     ).length
-    const visibleItems =
-        usageFilter === 'all'
-            ? items
-            : items.filter(item => usage[item.key]?.status === usageFilter)
+    const checkedCount = items.filter(item => usage[item.key]).length
+
+    function recheckUsage() {
+        // Xóa kết quả đã nhớ của trang đang xem để kiểm tra lại từ máy chủ.
+        for (const item of pageItems) usageRequested.current.delete(item.key)
+        setUsage(previous => {
+            const next = { ...previous }
+            for (const item of pageItems) delete next[item.key]
+            return next
+        })
+        setUsageTick(tick => tick + 1)
+    }
 
     function selectUnused() {
         setSelected(previous => {
@@ -327,12 +356,12 @@ export default function PublicMediaViewer() {
     }
 
     const allVisibleSelected =
-        visibleItems.length > 0 &&
-        visibleItems.every(item => selected.includes(item.key))
+        pageItems.length > 0 &&
+        pageItems.every(item => selected.includes(item.key))
 
     function toggleSelectAllVisible() {
         if (allVisibleSelected) {
-            const visibleKeys = new Set(visibleItems.map(item => item.key))
+            const visibleKeys = new Set(pageItems.map(item => item.key))
             setSelected(previous => previous.filter(key => !visibleKeys.has(key)))
             return
         }
@@ -340,7 +369,7 @@ export default function PublicMediaViewer() {
         // trần này, xóa xong chọn tiếp lượt sau.
         setSelected(previous => {
             const next = [...previous]
-            for (const item of visibleItems) {
+            for (const item of pageItems) {
                 if (next.length >= 20) break
                 if (!next.includes(item.key)) next.push(item.key)
             }
@@ -348,26 +377,26 @@ export default function PublicMediaViewer() {
         })
     }
 
-    const previewIndex = visibleItems.findIndex(item => item.key === previewKey)
-    const previewItem = previewIndex >= 0 ? visibleItems[previewIndex] : null
+    const previewIndex = pageItems.findIndex(item => item.key === previewKey)
+    const previewItem = previewIndex >= 0 ? pageItems[previewIndex] : null
 
     useEffect(() => {
         if (!previewItem) return
         function onKey(event: KeyboardEvent) {
             if (event.key === 'Escape') setPreviewKey('')
             if (event.key === 'ArrowLeft' && previewIndex > 0) {
-                setPreviewKey(visibleItems[previewIndex - 1].key)
+                setPreviewKey(pageItems[previewIndex - 1].key)
             }
             if (
                 event.key === 'ArrowRight' &&
-                previewIndex < visibleItems.length - 1
+                previewIndex < pageItems.length - 1
             ) {
-                setPreviewKey(visibleItems[previewIndex + 1].key)
+                setPreviewKey(pageItems[previewIndex + 1].key)
             }
         }
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
-    }, [previewItem, previewIndex, visibleItems])
+    }, [previewItem, previewIndex, pageItems])
 
     return (
         <div className="mx-auto w-full max-w-6xl p-4 text-slate-800">
@@ -395,7 +424,7 @@ export default function PublicMediaViewer() {
                     <div className="mt-4 flex flex-wrap gap-2">
                         <button
                             type="button"
-                            onClick={() => setType('')}
+                            onClick={() => { setType(''); setPage(1) }}
                             className={type === '' ? activeButton : button}
                         >
                             Tất cả ({(data.totalAll ?? 0).toLocaleString('vi-VN')} ảnh,{' '}
@@ -405,7 +434,7 @@ export default function PublicMediaViewer() {
                             <button
                                 key={row.prefix}
                                 type="button"
-                                onClick={() => setType(row.prefix)}
+                                onClick={() => { setType(row.prefix); setPage(1) }}
                                 className={type === row.prefix ? activeButton : button}
                             >
                                 {row.label} ({row.count.toLocaleString('vi-VN')},{' '}
@@ -417,13 +446,13 @@ export default function PublicMediaViewer() {
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                         <input
                             value={search}
-                            onChange={event => setSearch(event.target.value)}
+                            onChange={event => { setSearch(event.target.value); setPage(1) }}
                             placeholder="Tìm theo tên file ảnh"
                             className="min-h-11 w-full max-w-sm rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800"
                         />
                         <button
                             type="button"
-                            onClick={() => void load(0, false)}
+                            onClick={() => void load()}
                             disabled={loading}
                             className={button}
                         >
@@ -440,24 +469,24 @@ export default function PublicMediaViewer() {
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                         <button
                             type="button"
-                            onClick={() => setUsageFilter('all')}
+                            onClick={() => { setUsageFilter('all'); setPage(1) }}
                             className={usageFilter === 'all' ? activeButton : button}
                         >
-                            Tất cả đã tải ({items.length})
+                            Tất cả ({items.length})
                         </button>
                         <button
                             type="button"
-                            onClick={() => setUsageFilter('used')}
+                            onClick={() => { setUsageFilter('used'); setPage(1) }}
                             className={usageFilter === 'used' ? activeButton : button}
                         >
-                            Đang dùng ({usedCount})
+                            Đang dùng ({usedCount} trong {checkedCount} đã kiểm tra)
                         </button>
                         <button
                             type="button"
-                            onClick={() => setUsageFilter('unused')}
+                            onClick={() => { setUsageFilter('unused'); setPage(1) }}
                             className={usageFilter === 'unused' ? activeButton : button}
                         >
-                            Chưa thấy dùng ({unusedItems.length})
+                            Chưa thấy dùng ({unusedItems.length} trong {checkedCount} đã kiểm tra)
                         </button>
                         <button
                             type="button"
@@ -469,13 +498,21 @@ export default function PublicMediaViewer() {
                         </button>
                         <button
                             type="button"
-                            disabled={!visibleItems.length || deleting}
+                            disabled={!pageItems.length || deleting}
                             onClick={toggleSelectAllVisible}
                             className={button}
                         >
                             {allVisibleSelected
-                                ? 'Bỏ chọn tất cả đang hiện'
-                                : `Chọn tất cả đang hiện (${Math.min(visibleItems.length, 20)}/${visibleItems.length}, tối đa 20)`}
+                                ? 'Bỏ chọn tất cả trang này'
+                                : `Chọn tất cả trang này (${Math.min(pageItems.length, 20)}/${pageItems.length}, tối đa 20)`}
+                        </button>
+                        <button
+                            type="button"
+                            disabled={!pageItems.length || usageLoading}
+                            onClick={recheckUsage}
+                            className={button}
+                        >
+                            Kiểm tra lại trang này
                         </button>
                         <span className="text-sm text-slate-600">
                             {usageLoading
@@ -548,13 +585,13 @@ export default function PublicMediaViewer() {
                         </div>
                     )}
 
-                    {visibleItems.length === 0 && !loading ? (
+                    {pageItems.length === 0 && !loading ? (
                         <p className="mt-6 text-sm text-slate-600">
                             Chưa có ảnh nào khớp lựa chọn này.
                         </p>
                     ) : (
                         <ul className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                            {visibleItems.map(item => (
+                            {pageItems.map(item => (
                                 <li
                                     key={item.key}
                                     className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-2"
@@ -614,19 +651,63 @@ export default function PublicMediaViewer() {
                         </ul>
                     )}
 
-                    {data.nextOffset != null && (
-                        <div className="mt-4">
+                    {filteredItems.length > 0 && (
+                        <nav
+                            aria-label="Phân trang kho ảnh chung"
+                            className="mt-4 flex flex-wrap items-center gap-2"
+                        >
                             <button
                                 type="button"
-                                disabled={loading}
-                                onClick={() => void load(data.nextOffset ?? 0, true)}
+                                disabled={currentPage <= 1}
+                                onClick={() => setPage(currentPage - 1)}
                                 className={button}
                             >
-                                {loading
-                                    ? 'Đang đọc kho…'
-                                    : `Xem thêm (đang hiện ${items.length}/${(data.total ?? 0).toLocaleString('vi-VN')} ảnh)`}
+                                Trang trước
                             </button>
-                        </div>
+                            {Array.from({ length: totalPages }, (_, index) => index + 1)
+                                .filter(
+                                    pageNumber =>
+                                        pageNumber === 1 ||
+                                        pageNumber === totalPages ||
+                                        Math.abs(pageNumber - currentPage) <= 2,
+                                )
+                                .map((pageNumber, index, shown) => (
+                                    <span key={pageNumber} className="flex items-center gap-2">
+                                        {index > 0 && shown[index - 1] < pageNumber - 1 && (
+                                            <span className="text-sm text-slate-500">…</span>
+                                        )}
+                                        <button
+                                            type="button"
+                                            aria-current={
+                                                pageNumber === currentPage ? 'page' : undefined
+                                            }
+                                            onClick={() => setPage(pageNumber)}
+                                            className={
+                                                pageNumber === currentPage
+                                                    ? activeButton
+                                                    : button
+                                            }
+                                        >
+                                            {pageNumber}
+                                        </button>
+                                    </span>
+                                ))}
+                            <button
+                                type="button"
+                                disabled={currentPage >= totalPages}
+                                onClick={() => setPage(currentPage + 1)}
+                                className={button}
+                            >
+                                Trang sau
+                            </button>
+                            <span className="text-sm text-slate-600">
+                                Trang {currentPage}/{totalPages} ·{' '}
+                                {filteredItems.length.toLocaleString('vi-VN')} ảnh
+                                {usageFilter !== 'all'
+                                    ? ' trong số đã kiểm tra'
+                                    : ''}
+                            </span>
+                        </nav>
                     )}
                 </>
             )}
@@ -648,7 +729,7 @@ export default function PublicMediaViewer() {
                                 <p className="text-xs text-slate-500">
                                     {formatBytes(previewItem.sizeBytes)} ·{' '}
                                     {fileDate(previewItem.lastModified)} · ảnh{' '}
-                                    {previewIndex + 1}/{visibleItems.length}
+                                    {previewIndex + 1}/{pageItems.length}
                                 </p>
                                 <UsageBadge info={usage[previewItem.key]} />
                             </div>
@@ -673,7 +754,7 @@ export default function PublicMediaViewer() {
                                     type="button"
                                     disabled={previewIndex <= 0}
                                     onClick={() =>
-                                        setPreviewKey(visibleItems[previewIndex - 1].key)
+                                        setPreviewKey(pageItems[previewIndex - 1].key)
                                     }
                                     className={button}
                                 >
@@ -681,9 +762,9 @@ export default function PublicMediaViewer() {
                                 </button>
                                 <button
                                     type="button"
-                                    disabled={previewIndex >= visibleItems.length - 1}
+                                    disabled={previewIndex >= pageItems.length - 1}
                                     onClick={() =>
-                                        setPreviewKey(visibleItems[previewIndex + 1].key)
+                                        setPreviewKey(pageItems[previewIndex + 1].key)
                                     }
                                     className={button}
                                 >
