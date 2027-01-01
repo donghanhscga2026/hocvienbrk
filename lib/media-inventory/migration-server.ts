@@ -1,5 +1,6 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
+import sharp from 'sharp'
 import { Prisma } from '@prisma/client'
 import prisma from '@/lib/prisma'
 import { mediaStorage } from '@/lib/admin-media'
@@ -10,9 +11,14 @@ import {
   collisionKeyFor,
   contentTypeForImagePath,
   destinationKeyFor,
+  isCompressibleImagePath,
   isMigratableImagePath,
+  MIGRATION_COMPRESS_MAX_EDGE,
+  MIGRATION_COMPRESS_WEBP_QUALITY,
   replaceOldReferences,
   sanitizeMigrationFolders,
+  shouldUseCompressed,
+  webpKeyFor,
   type MigratableFolder,
 } from './migration-shared'
 
@@ -41,7 +47,11 @@ export type MigrationBatchResult = {
   skipped: number
   failed: number
   failures: MigrationFailure[]
-  perCategory: Record<string, { migrated: number; skipped: number; failed: number }>
+  /** Tổng số byte tiết kiệm được nhờ nén trong đợt này. */
+  savedBytes: number
+  /** File nén không được nên chép nguyên bản gốc (vẫn chuyển thành công). */
+  compressionNotes: MigrationFailure[]
+  perCategory: Record<string, { migrated: number; skipped: number; failed: number; savedBytes: number }>
   /** Đường dẫn cuối đã xử lý trong đợt; gửi lại ở đợt sau. Null khi hết. */
   nextCursor: string | null
   /** Số file còn lại sau con trỏ trong các loại đã chọn. */
@@ -196,7 +206,61 @@ async function updateReferences(oldPath: string, newUrl: string): Promise<number
   return replacements
 }
 
-async function migrateOneFile(file: ListedFile, config: B2Config): Promise<'migrated' | 'skipped'> {
+type PreparedFile = {
+  buffer: Buffer
+  /** true khi bản đưa lên kho chung là bản đã nén WebP. */
+  compressed: boolean
+  savedBytes: number
+  /** Ghi chú khi nén không được nên chép nguyên bản gốc. */
+  note?: string
+}
+
+/**
+ * Nén ảnh jpg/png/webp trước khi đưa sang kho chung: cạnh tối đa 1600px,
+ * không phóng to, WebP chất lượng 82, giữ độ trong suốt, xoay đúng chiều
+ * theo thông tin trong ảnh. GIF và loại khác chép nguyên. Nén lỗi hoặc bản
+ * nén không nhỏ hơn bản gốc thì giữ nguyên bản gốc, không làm hỏng cả đợt.
+ */
+async function prepareForMigration(oldPath: string, original: Buffer): Promise<PreparedFile> {
+  if (!isCompressibleImagePath(oldPath)) {
+    return { buffer: original, compressed: false, savedBytes: 0 }
+  }
+  try {
+    const compressed = await sharp(original)
+      .rotate()
+      .resize({
+        width: MIGRATION_COMPRESS_MAX_EDGE,
+        height: MIGRATION_COMPRESS_MAX_EDGE,
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
+      .webp({ quality: MIGRATION_COMPRESS_WEBP_QUALITY })
+      .toBuffer()
+    if (!shouldUseCompressed(original.length, compressed.length)) {
+      return { buffer: original, compressed: false, savedBytes: 0 }
+    }
+    return {
+      buffer: compressed,
+      compressed: true,
+      savedBytes: original.length - compressed.length,
+    }
+  } catch {
+    return {
+      buffer: original,
+      compressed: false,
+      savedBytes: 0,
+      note: 'Không nén được ảnh này nên đã chép nguyên bản gốc sang kho chung.',
+    }
+  }
+}
+
+type MigrateOneResult = {
+  status: 'migrated' | 'skipped'
+  savedBytes: number
+  note?: string
+}
+
+async function migrateOneFile(file: ListedFile, config: B2Config): Promise<MigrateOneResult> {
   const oldPath = file.path
   const existing = await prisma.systemConfig.findUnique({ where: { key: mappingKey(oldPath) } })
   const mapped = existing?.value as { newUrl?: string } | null
@@ -204,20 +268,28 @@ async function migrateOneFile(file: ListedFile, config: B2Config): Promise<'migr
     // Đã chuyển trước đó: chỉ rà lại tham chiếu (phòng lần chạy trước dừng
     // giữa chừng), không tải lại file.
     await updateReferences(oldPath, mapped.newUrl)
-    return 'skipped'
+    return { status: 'skipped', savedBytes: 0 }
   }
 
   const hash = shortHash(oldPath)
-  let destKey = destinationKeyFor(oldPath, hash)
-  if (!destKey) throw new Error('Loại file không thuộc diện chuyển kho chung.')
+  const baseKey = destinationKeyFor(oldPath, hash)
+  if (!baseKey) throw new Error('Loại file không thuộc diện chuyển kho chung.')
 
   const { data, error } = await mediaStorage().download(oldPath)
   if (error || !data) throw new Error('Không tải được file gốc từ Supabase.')
-  const buffer = Buffer.from(await data.arrayBuffer())
+  const original = Buffer.from(await data.arrayBuffer())
+  const prepared = await prepareForMigration(oldPath, original)
+  const buffer = prepared.buffer
+  // Bản nén đổi đuôi .webp; bản chép nguyên giữ khóa đích như trước.
+  let destKey = prepared.compressed ? webpKeyFor(baseKey) : baseKey
+  const contentType = prepared.compressed ? 'image/webp' : contentTypeForImagePath(oldPath)
 
   const occupied = await headB2Object(config, destKey)
   if (occupied && occupied.size !== buffer.length) {
-    const alternate = collisionKeyFor(oldPath, hash)
+    const alternateBase = collisionKeyFor(oldPath, hash)
+    const alternate = alternateBase
+      ? (prepared.compressed ? webpKeyFor(alternateBase) : alternateBase)
+      : null
     if (!alternate || alternate === destKey) throw new Error('Tên file đích đã bị file khác chiếm trong kho chung.')
     destKey = alternate
     const alternateOccupied = await headB2Object(config, destKey)
@@ -226,7 +298,7 @@ async function migrateOneFile(file: ListedFile, config: B2Config): Promise<'migr
     }
   }
   if (!occupied || occupied.size !== buffer.length) {
-    await putB2Object({ config, key: destKey, body: buffer, contentType: contentTypeForImagePath(oldPath) })
+    await putB2Object({ config, key: destKey, body: buffer, contentType })
     const verified = await headB2Object(config, destKey)
     if (!verified || verified.size !== buffer.length) {
       throw new Error('Tải lên kho chung xong nhưng kiểm tra lại chưa khớp dung lượng.')
@@ -236,26 +308,20 @@ async function migrateOneFile(file: ListedFile, config: B2Config): Promise<'migr
   const newUrl = publicMediaUrl(destKey)
   // Ghi bản đồ đối chiếu trước khi đổi tham chiếu: dừng giữa chừng ở đâu
   // cũng chạy tiếp được và quay lui được.
+  const mappingValue = {
+    oldPath, newKey: destKey, newUrl, bucket: config.bucket,
+    category: oldPath.split('/')[0], size: buffer.length,
+    originalSize: original.length, compressed: prepared.compressed,
+    savedBytes: prepared.savedBytes,
+    migratedAt: new Date().toISOString(),
+  }
   await prisma.systemConfig.upsert({
     where: { key: mappingKey(oldPath) },
-    create: {
-      key: mappingKey(oldPath),
-      value: {
-        oldPath, newKey: destKey, newUrl, bucket: config.bucket,
-        category: oldPath.split('/')[0], size: buffer.length,
-        migratedAt: new Date().toISOString(),
-      },
-    },
-    update: {
-      value: {
-        oldPath, newKey: destKey, newUrl, bucket: config.bucket,
-        category: oldPath.split('/')[0], size: buffer.length,
-        migratedAt: new Date().toISOString(),
-      },
-    },
+    create: { key: mappingKey(oldPath), value: mappingValue },
+    update: { value: mappingValue },
   })
   await updateReferences(oldPath, newUrl)
-  return 'migrated'
+  return { status: 'migrated', savedBytes: prepared.savedBytes, note: prepared.note }
 }
 
 export async function migrateMediaBatch(input: { folders: unknown; cursor?: unknown }): Promise<MigrationBatchResult> {
@@ -273,13 +339,17 @@ export async function migrateMediaBatch(input: { folders: unknown; cursor?: unkn
 
   const result: MigrationBatchResult = {
     bucket: config.bucket, migrated: 0, skipped: 0, failed: 0, failures: [],
+    savedBytes: 0, compressionNotes: [],
     perCategory: {}, nextCursor: null, remaining: pending.length, done: false,
   }
-  const bump = (path: string, field: 'migrated' | 'skipped' | 'failed') => {
+  const bump = (path: string, field: 'migrated' | 'skipped' | 'failed', savedBytes = 0) => {
     const folder = path.split('/')[0]
-    result.perCategory[folder] = result.perCategory[folder] || { migrated: 0, skipped: 0, failed: 0 }
+    result.perCategory[folder] = result.perCategory[folder]
+      || { migrated: 0, skipped: 0, failed: 0, savedBytes: 0 }
     result.perCategory[folder][field] += 1
+    result.perCategory[folder].savedBytes += savedBytes
     result[field] += 1
+    result.savedBytes += savedBytes
   }
 
   const deadline = Date.now() + BATCH_DEADLINE_MS
@@ -295,7 +365,9 @@ export async function migrateMediaBatch(input: { folders: unknown; cursor?: unkn
     if (attempted >= MAX_FILES_PER_BATCH || Date.now() >= deadline) break
     attempted += 1
     try {
-      bump(file.path, await migrateOneFile(file, config))
+      const one = await migrateOneFile(file, config)
+      bump(file.path, one.status, one.savedBytes)
+      if (one.note) result.compressionNotes.push({ path: file.path, error: one.note })
     } catch (error) {
       bump(file.path, 'failed')
       result.failures.push({

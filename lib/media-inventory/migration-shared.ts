@@ -134,6 +134,31 @@ export function replaceOldReferences(content: string, oldPath: string, supabaseU
   return { content: result, replacements }
 }
 
+/**
+ * Nén ảnh khi chuyển kho: ảnh jpg/png/webp thu về cạnh tối đa 1600px
+ * (không phóng to) và đổi sang WebP chất lượng 82, giữ độ trong suốt.
+ * GIF (có thể là ảnh động) và loại khác chép nguyên. Bản nén to hơn hoặc
+ * bằng bản gốc thì giữ bản gốc. Bản gốc trên Supabase luôn giữ nguyên.
+ */
+export const MIGRATION_COMPRESS_MAX_EDGE = 1600
+export const MIGRATION_COMPRESS_WEBP_QUALITY = 82
+
+const COMPRESSIBLE_EXTENSION = /\.(jpg|jpeg|png|webp)$/i
+
+export function isCompressibleImagePath(path: string): boolean {
+  return COMPRESSIBLE_EXTENSION.test(path)
+}
+
+/** Khóa đích sau khi nén: đổi đuôi file thành .webp, giữ nguyên phần còn lại. */
+export function webpKeyFor(key: string): string {
+  return key.replace(/\.[A-Za-z0-9]+$/, '.webp')
+}
+
+/** Chỉ dùng bản nén khi thật sự nhỏ hơn bản gốc. */
+export function shouldUseCompressed(originalBytes: number, compressedBytes: number): boolean {
+  return compressedBytes > 0 && compressedBytes < originalBytes
+}
+
 export function contentTypeForImagePath(path: string): string {
   const ext = path.split('.').pop()?.toLowerCase()
   switch (ext) {
