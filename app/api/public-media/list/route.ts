@@ -30,11 +30,12 @@ export async function GET(request: NextRequest) {
             )
         }
         const offset = Number(params.get('offset') ?? '0')
+        const limit = Number(params.get('limit') ?? '60')
         const result = queryPublicMedia(listing.items, {
             prefix: params.get('type') ?? '',
             search: params.get('search') ?? '',
             offset: Number.isFinite(offset) ? offset : 0,
-            limit: 60,
+            limit: Number.isFinite(limit) ? limit : 60,
         })
         return NextResponse.json(
             {

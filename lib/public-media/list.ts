@@ -126,7 +126,7 @@ export function queryPublicMedia(
             return a.key < b.key ? -1 : 1
         })
     const offset = Math.max(0, Math.floor(query.offset ?? 0))
-    const limit = Math.min(200, Math.max(1, Math.floor(query.limit ?? 60)))
+    const limit = Math.min(10000, Math.max(1, Math.floor(query.limit ?? 60)))
     const page = filtered.slice(offset, offset + limit)
     return {
         items: page,

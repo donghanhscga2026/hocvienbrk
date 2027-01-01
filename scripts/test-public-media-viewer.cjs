@@ -78,6 +78,8 @@ assert.equal(first.nextOffset, 1)
 const second = list.queryPublicMedia(page.items, { limit: 1, offset: first.nextOffset })
 assert.equal(second.items[0].key, 'course-covers/course-1.webp')
 assert.equal(second.nextOffset, null)
+// Đọc một lượt toàn bộ thông tin file để phân trang trên trang, không tải chồng.
+assert.equal(list.queryPublicMedia(page.items, { limit: 10000 }).items.length, 2)
 
 // Chỉ quản trị xem được kho ảnh chung.
 assert.equal(list.canViewPublicMedia('ADMIN'), true)
