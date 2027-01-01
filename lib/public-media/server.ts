@@ -114,6 +114,20 @@ export async function deletePublicMediaUrl(
     }
 }
 
+/**
+ * Xóa hẳn một ảnh khỏi kho chung theo yêu cầu của quản trị. Chỉ khóa
+ * thuộc 4 thư mục công khai; nơi gọi phải kiểm tra quyền quản trị và
+ * quét nơi đang dùng trước. Ném lỗi khi chưa nối kho hoặc khóa không
+ * hợp lệ để giao diện báo rõ, không xóa mù.
+ */
+export async function deletePublicMediaImage(key: string): Promise<void> {
+    const validKey = parsePublicMediaKey(key)
+    if (!validKey) throw new Error('Ảnh không thuộc kho ảnh chung.')
+    const config = publicMediaConfig()
+    if (!config) throw new Error('Chưa nối kho ảnh chung.')
+    await deleteB2Object({ config, key: validKey })
+}
+
 /** Trần quét một lượt xem kho, tránh liệt kê không giới hạn. */
 export const PUBLIC_MEDIA_LIST_MAX_ITEMS = 10000
 const PUBLIC_MEDIA_LIST_PAGE_SIZE = 1000

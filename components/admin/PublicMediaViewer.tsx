@@ -27,6 +27,16 @@ const buttonBase =
     'inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-sm disabled:opacity-50'
 const button = buttonBase + ' border-slate-300 bg-white text-slate-800'
 const activeButton = buttonBase + ' border-teal-600 bg-teal-50 font-semibold text-teal-800'
+const dangerButton = buttonBase + ' border-red-700 bg-red-700 font-semibold text-white'
+const deleteButton =
+    'shrink-0 rounded-lg border border-red-300 bg-white px-2 py-2 text-xs font-medium text-red-700 disabled:opacity-50'
+
+type DeleteResult = {
+    key: string
+    status: 'deleted' | 'blocked-used' | 'blocked-unchecked' | 'invalid' | 'error'
+    message: string
+    references?: { type: string; id: string; title?: string; href?: string }[]
+}
 
 function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`
@@ -42,8 +52,9 @@ function fileDate(value: string | null): string {
 }
 
 /**
- * Màn hình xem kho ảnh chung, chỉ quản trị. Chỉ xem: không có nút xóa,
- * tải lên hay di chuyển ảnh.
+ * Màn hình xem kho ảnh chung, chỉ quản trị. Xóa được từng ảnh hoặc chọn
+ * nhiều ảnh một lượt; máy chủ kiểm tra nơi đang dùng trước khi xóa,
+ * ảnh đang dùng sẽ bị chặn. Không có tải lên hay di chuyển ảnh.
  */
 export default function PublicMediaViewer() {
     const [data, setData] = useState<Listing | null>(null)
@@ -53,6 +64,10 @@ export default function PublicMediaViewer() {
     const [loading, setLoading] = useState(false)
     const [message, setMessage] = useState('')
     const [copied, setCopied] = useState('')
+    const [selected, setSelected] = useState<string[]>([])
+    const [confirming, setConfirming] = useState<Item[]>([])
+    const [deleting, setDeleting] = useState(false)
+    const [deleteResults, setDeleteResults] = useState<DeleteResult[]>([])
     const requestId = useRef(0)
 
     const load = useCallback(
@@ -112,6 +127,53 @@ export default function PublicMediaViewer() {
         }
     }
 
+    function toggleSelected(key: string) {
+        setSelected(previous =>
+            previous.includes(key)
+                ? previous.filter(value => value !== key)
+                : previous.length >= 20
+                  ? previous
+                  : [...previous, key],
+        )
+    }
+
+    async function runDelete() {
+        const targets = confirming
+        if (!targets.length || deleting) return
+        setDeleting(true)
+        setMessage('')
+        try {
+            const response = await fetch('/api/public-media/delete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ keys: targets.map(item => item.key) }),
+                signal: AbortSignal.timeout(90000),
+            })
+            const body = (await response.json().catch(() => null)) as {
+                results?: DeleteResult[]
+                error?: string
+            } | null
+            if (!response.ok || !body?.results) {
+                throw new Error(body?.error || 'Không xóa được ảnh, thử lại sau.')
+            }
+            setDeleteResults(body.results)
+            const deletedKeys = new Set(
+                body.results
+                    .filter(result => result.status === 'deleted')
+                    .map(result => result.key),
+            )
+            setSelected(previous => previous.filter(key => !deletedKeys.has(key)))
+            setConfirming([])
+            if (deletedKeys.size) void load(0, false)
+        } catch (error) {
+            setMessage(
+                error instanceof Error ? error.message : 'Không xóa được ảnh, thử lại sau.',
+            )
+        } finally {
+            setDeleting(false)
+        }
+    }
+
     const summary = data?.summary ?? []
     const totalSize = summary.reduce((sum, row) => sum + row.sizeBytes, 0)
 
@@ -120,7 +182,8 @@ export default function PublicMediaViewer() {
             <h1 className="text-xl font-semibold">Kho ảnh chung</h1>
             <p className="mt-1 text-sm text-slate-600">
                 Ảnh bìa khóa học, ảnh đại diện, ảnh bài giảng và ảnh bình luận đang
-                nằm trong kho chung. Màn hình này chỉ để xem, chỉ quản trị thấy được.
+                nằm trong kho chung. Chỉ quản trị thấy được; xóa ảnh sẽ kiểm tra
+                nơi đang dùng trước, ảnh đang dùng không xóa được.
             </p>
 
             {data && !data.configured && (
@@ -181,6 +244,68 @@ export default function PublicMediaViewer() {
                         </span>
                     </div>
 
+                    {selected.length > 0 && (
+                        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-3 text-sm">
+                            <span>Đã chọn {selected.length} ảnh (tối đa 20 ảnh một lượt).</span>
+                            <button
+                                type="button"
+                                disabled={deleting}
+                                onClick={() =>
+                                    setConfirming(
+                                        items.filter(item => selected.includes(item.key)),
+                                    )
+                                }
+                                className={dangerButton}
+                            >
+                                Xóa ảnh đã chọn
+                            </button>
+                            <button
+                                type="button"
+                                disabled={deleting}
+                                onClick={() => setSelected([])}
+                                className={button}
+                            >
+                                Bỏ chọn
+                            </button>
+                        </div>
+                    )}
+
+                    {deleteResults.length > 0 && (
+                        <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-sm">
+                            <p className="font-medium">Kết quả xóa</p>
+                            <ul className="mt-2 space-y-2">
+                                {deleteResults.map(result => (
+                                    <li key={result.key}>
+                                        <span className="break-all font-medium">{result.key}</span>
+                                        {' — '}
+                                        {result.message}
+                                        {result.references?.length ? (
+                                            <span className="block text-xs text-slate-600">
+                                                Đang dùng ở:{' '}
+                                                {result.references.map((ref, index) => (
+                                                    <span key={`${ref.type}-${ref.id}-${index}`}>
+                                                        {index > 0 ? '; ' : ''}
+                                                        {ref.href ? (
+                                                            <a className="underline" href={ref.href}>
+                                                                {ref.type}
+                                                                {ref.title ? `: ${ref.title}` : ''}
+                                                            </a>
+                                                        ) : (
+                                                            <>
+                                                                {ref.type}
+                                                                {ref.title ? `: ${ref.title}` : ''}
+                                                            </>
+                                                        )}
+                                                    </span>
+                                                ))}
+                                            </span>
+                                        ) : null}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+
                     {items.length === 0 && !loading ? (
                         <p className="mt-6 text-sm text-slate-600">
                             Chưa có ảnh nào khớp lựa chọn này.
@@ -192,6 +317,17 @@ export default function PublicMediaViewer() {
                                     key={item.key}
                                     className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-2"
                                 >
+                                    <input
+                                        type="checkbox"
+                                        aria-label={`Chọn ảnh ${item.filename}`}
+                                        checked={selected.includes(item.key)}
+                                        disabled={
+                                            deleting ||
+                                            (!selected.includes(item.key) && selected.length >= 20)
+                                        }
+                                        onChange={() => toggleSelected(item.key)}
+                                        className="h-5 w-5 shrink-0"
+                                    />
                                     {/* Ảnh xem trước lấy qua route phát ảnh của web. */}
                                     {/* eslint-disable-next-line @next/next/no-img-element */}
                                     <img
@@ -215,6 +351,14 @@ export default function PublicMediaViewer() {
                                     >
                                         {copied === item.key ? 'Đã chép' : 'Chép địa chỉ'}
                                     </button>
+                                    <button
+                                        type="button"
+                                        disabled={deleting}
+                                        onClick={() => setConfirming([item])}
+                                        className={deleteButton}
+                                    >
+                                        Xóa
+                                    </button>
                                 </li>
                             ))}
                         </ul>
@@ -235,6 +379,39 @@ export default function PublicMediaViewer() {
                         </div>
                     )}
                 </>
+            )}
+
+            {confirming.length > 0 && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                    <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 text-slate-800">
+                        <h2 className="text-lg font-semibold">Xóa ảnh khỏi kho chung?</h2>
+                        <p className="mt-2 text-sm leading-6">
+                            Sắp xóa {confirming.length} ảnh:{' '}
+                            {confirming.map(item => item.filename).join(', ')}. Xóa là
+                            mất hẳn file trong kho, không khôi phục được. Trước khi xóa,
+                            web kiểm tra nơi đang dùng; ảnh đang được khóa học, avatar,
+                            bài giảng hay bình luận dùng sẽ bị chặn và báo rõ dùng ở đâu.
+                        </p>
+                        <div className="mt-4 flex flex-wrap justify-end gap-2">
+                            <button
+                                type="button"
+                                disabled={deleting}
+                                onClick={() => setConfirming([])}
+                                className={button}
+                            >
+                                Không xóa
+                            </button>
+                            <button
+                                type="button"
+                                disabled={deleting}
+                                onClick={() => void runDelete()}
+                                className={dangerButton}
+                            >
+                                {deleting ? 'Đang kiểm tra và xóa…' : 'Xóa hẳn'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
 
             {!data && loading && (
