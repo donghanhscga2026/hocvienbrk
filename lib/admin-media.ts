@@ -55,7 +55,7 @@ export async function mediaUsageBatch(files: { path: string; url: string }[]): P
             COALESCE(NULLIF(to_jsonb(t)->>'title',''), NULLIF(to_jsonb(t)->>'name_lop',''), NULLIF(to_jsonb(t)->>'name',''), NULLIF(to_jsonb(t)->>'section_key','')) AS title,
             COALESCE(to_jsonb(t)->>'courseId',to_jsonb(t)->>'course_page_id') AS "parentId",
             ${table === 'CoursePageTemplate' ? 'legacy' : 'current'}::text AS scope,
-            to_jsonb(t)::text AS content FROM public.${Prisma.raw('"' + (storageTables[table] || table) + '"')} t WHERE COALESCE(to_jsonb(t)->>'key','') NOT LIKE 'admin-media:%'`
+            to_jsonb(t)::text AS content FROM public.${Prisma.raw('"' + (storageTables[table] || table) + '"')} t WHERE COALESCE(to_jsonb(t)->>'key','') NOT LIKE 'admin-media:%' AND COALESCE(to_jsonb(t)->>'key','') NOT LIKE 'media-migration:%'`
       const rows = await prisma.$transaction(async tx => {
         // Each source has its own transaction so a missing legacy table cannot abort all checks.
         await tx.$executeRaw(Prisma.sql`SELECT set_config('statement_timeout','1500',true)`)

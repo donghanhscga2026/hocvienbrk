@@ -4,6 +4,7 @@ const assert = require('node:assert/strict')
 const load = require('./helpers/load-ts.cjs')
 
 const list = load('lib/public-media/list.ts')
+const del = load('lib/public-media/delete.ts')
 
 const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <ListBucketResult>
@@ -85,5 +86,48 @@ assert.equal(list.canViewPublicMedia('INSTRUCTOR'), false)
 assert.equal(list.canViewPublicMedia('STUDENT'), false)
 assert.equal(list.canViewPublicMedia(null), false)
 assert.equal(list.canViewPublicMedia(undefined), false)
+
+
+// Xóa ảnh: chỉ khóa thuộc 4 thư mục công khai mới qua được, bỏ trùng,
+// khóa lạ/đường dẫn lồng bị loại, trần 20 ảnh một lượt.
+const parsed = del.parsePublicMediaDeleteKeys([
+    'course-covers/a.webp',
+    'avatars/b.jpg',
+    'course-covers/a.webp',
+    'payments/secret.jpg',
+    '../avatars/b.jpg',
+    'lessons/sub/c.png',
+    'comments/d.exe',
+    '',
+    123,
+])
+assert.deepEqual(parsed.keys, ['course-covers/a.webp', 'avatars/b.jpg'])
+assert.deepEqual(parsed.invalid, [
+    'payments/secret.jpg',
+    '../avatars/b.jpg',
+    'lessons/sub/c.png',
+    'comments/d.exe',
+    '123',
+])
+assert.equal(parsed.tooMany, false)
+assert.deepEqual(del.parsePublicMediaDeleteKeys('course-covers/a.webp').keys, [])
+const many = del.parsePublicMediaDeleteKeys(
+    Array.from({ length: 21 }, (_, i) => `comments/c-${i}.jpg`),
+)
+assert.equal(many.keys.length, 20)
+assert.equal(many.tooMany, true)
+
+// Quyết định xóa: đang dùng thì chặn, quét chưa đủ thì chặn, sạch mới xóa.
+assert.deepEqual(
+    del.decidePublicMediaDelete({ references: [{ type: 'Course' }], unchecked: [] }),
+    { action: 'blocked-used' },
+)
+assert.deepEqual(
+    del.decidePublicMediaDelete({ references: [], unchecked: ['Course'] }),
+    { action: 'blocked-unchecked' },
+)
+assert.deepEqual(del.decidePublicMediaDelete({ references: [], unchecked: [] }), {
+    action: 'delete',
+})
 
 console.log('test-public-media-viewer: đạt')
