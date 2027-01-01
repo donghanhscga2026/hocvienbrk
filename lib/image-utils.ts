@@ -1,27 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { isBlockedHost } from './security/url-safety';
-
-// [BẢO MẬT 26/12/2026] File này chỉ chạy phía server (API route / server
-// action). Upload bằng service_role key để bucket 'uploads' không cần mở
-// quyền ghi cho anon nữa (policy anon INSERT/UPDATE/DELETE đã gỡ — trước đây
-// ai có anon key công khai cũng ghi/xóa được file). Thiếu service_role key
-// (chạy local) thì rơi về anon client như cũ.
-let adminClient: SupabaseClient | null = null;
-function getStorageClient(): SupabaseClient {
-    const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (url && serviceKey) {
-        if (!adminClient) {
-            adminClient = createClient(url, serviceKey, { auth: { persistSession: false } });
-        }
-        return adminClient;
-    }
-    return supabase;
-}
+import { savePublicMediaImage } from './public-media/server';
 
 /**
  * Lưu 1 file (Buffer) lên Supabase Storage (ưu tiên) — chỉ dự phòng ghi ổ đĩa
@@ -36,12 +18,16 @@ export async function saveUploadedFile(
     subDir: string,
     contentType: string
 ): Promise<string> {
+    // Kho ảnh công khai chung (Backblaze) khi đã cấu hình B2_PUBLIC_* và
+    // loại ảnh thuộc kho chung; chưa cấu hình hoặc lỗi thì giữ cách cũ.
+    const publicMediaUrl = await savePublicMediaImage({ buffer, filename, subDir, contentType });
+    if (publicMediaUrl) return publicMediaUrl;
+
     const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const supabaseKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
     if (supabaseUrl && supabaseKey) {
-        const storage = getStorageClient().storage;
-        const { data: uploadData, error: uploadError } = await storage
+        const { data: uploadData, error: uploadError } = await supabase.storage
             .from('uploads')
             .upload(`${subDir}/${filename}`, buffer, {
                 contentType,
@@ -52,7 +38,7 @@ export async function saveUploadedFile(
         if (uploadError) {
             console.error(`❌ [saveUploadedFile] Lỗi Supabase Storage:`, uploadError.message);
         } else if (uploadData) {
-            const { data: publicUrlData } = storage
+            const { data: publicUrlData } = supabase.storage
                 .from('uploads')
                 .getPublicUrl(`${subDir}/${filename}`);
             if (publicUrlData?.publicUrl) {
@@ -92,16 +78,26 @@ export async function saveBase64Image(base64Data: string, subDir: string = 'avat
         const buffer = Buffer.from(data, 'base64');
         const fileName = `img_${Date.now()}_${Math.random().toString(36).substring(7)}.${extension}`;
 
+        // 0. KHO ẢNH CÔNG KHAI CHUNG (BACKBLAZE) KHI ĐÃ CẤU HÌNH B2_PUBLIC_*
+        // Ảnh chứng từ thanh toán (subDir payments) không thuộc kho chung,
+        // tự rơi xuống cách lưu cũ ở dưới.
+        const publicMediaUrl = await savePublicMediaImage({
+            buffer,
+            filename: fileName,
+            subDir,
+            contentType: `image/${extension === 'jpg' ? 'jpeg' : extension}`,
+        });
+        if (publicMediaUrl) return publicMediaUrl;
+
         // 1. THỬ ĐẨY LÊN SUPABASE STORAGE (ƯU TIÊN)
         // Lưu ý: Trên Server ta có thể dùng cả biến có hoặc không có NEXT_PUBLIC_
         const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-        const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        const supabaseKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
         if (supabaseUrl && supabaseKey) {
             console.log(`☁️ [ImageUtils] Đang thử đẩy lên Supabase... (Bucket: uploads, Thư mục: ${subDir})`);
-
-            const storage = getStorageClient().storage;
-            const { data: uploadData, error: uploadError } = await storage
+            
+            const { data: uploadData, error: uploadError } = await supabase.storage
                 .from('uploads')
                 .upload(`${subDir}/${fileName}`, buffer, {
                     contentType: `image/${extension}`,
@@ -113,7 +109,7 @@ export async function saveBase64Image(base64Data: string, subDir: string = 'avat
                 console.error(`❌ [ImageUtils] Lỗi Supabase Storage:`, uploadError.message);
                 console.error(`🔍 [ImageUtils] Chi tiết lỗi:`, JSON.stringify(uploadError));
             } else if (uploadData) {
-                const { data: publicUrlData } = storage
+                const { data: publicUrlData } = supabase.storage
                     .from('uploads')
                     .getPublicUrl(`${subDir}/${fileName}`);
                 
@@ -155,7 +151,7 @@ const EXTERNAL_IMAGE_MAX_BYTES = 8 * 1024 * 1024; // 8MB
 const EXTERNAL_IMAGE_MAX_DIMENSION = 1920;
 
 function isAlreadyStoredUrl(url: string): boolean {
-    if (url.startsWith('/uploads/') || url.startsWith('data:')) return true;
+    if (url.startsWith('/uploads/') || url.startsWith('/api/media/') || url.startsWith('data:')) return true;
     try {
         return new URL(url).hostname.endsWith('.supabase.co');
     } catch {
