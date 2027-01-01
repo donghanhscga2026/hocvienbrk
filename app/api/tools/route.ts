@@ -33,6 +33,13 @@ export async function GET() {
       url: '/tools/assignment-storage', roles: ['ADMIN', 'TEACHER'], order: 13,
       isActive: true, createdAt: new Date(), updatedAt: new Date(),
     })
+    // Kiểm kê ảnh Supabase theo loại cũng có sẵn trong app, chỉ Admin xem.
+    if (!tools.some(tool => tool.slug === 'media-inventory')) tools.push({
+      id: -6, slug: 'media-inventory', name: 'Kiểm kê ảnh Supabase',
+      description: 'bgIndigo500|Đếm ảnh trong kho Supabase theo loại để chọn loại chuyển kho chung', icon: 'HardDrive',
+      url: '/tools/media-inventory', roles: ['ADMIN'], order: 14,
+      isActive: true, createdAt: new Date(), updatedAt: new Date(),
+    })
     if (await getCurrentDeploymentBrand()) {
       const session = await auth()
       const id = session?.user?.id == null ? NaN : Number(session.user.id)
@@ -66,7 +73,7 @@ export async function GET() {
         canSeeAssignmentStorage = (await readTeacherStorage(viewerId).catch(() => null))?.enabledByAdmin === true
       }
     }
-    const visibleTools = tools.filter(tool => tool.slug !== 'assignment-storage' || canSeeAssignmentStorage).filter(tool => !isProfileTool(tool) || canCreateProfile(session?.user?.role)).map(tool => ({
+    const visibleTools = tools.filter(tool => tool.slug !== 'assignment-storage' || canSeeAssignmentStorage).filter(tool => tool.slug !== 'media-inventory' || viewerRole === 'ADMIN').filter(tool => !isProfileTool(tool) || canCreateProfile(session?.user?.role)).map(tool => ({
       ...tool,
       // Công cụ cũ đã được gộp vào tab mặc định của trang Hỗ trợ.
       url: tool.url.split(/[?#]/)[0] === '/tools/account-assistant' ? '/tools/ho-tro' : tool.url,
