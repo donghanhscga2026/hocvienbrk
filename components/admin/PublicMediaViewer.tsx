@@ -23,8 +23,10 @@ type Listing = {
     items?: Item[]
 }
 
-const button =
-    'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:opacity-50'
+const buttonBase =
+    'inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-sm disabled:opacity-50'
+const button = buttonBase + ' border-slate-300 bg-white text-slate-800'
+const activeButton = buttonBase + ' border-teal-600 bg-teal-50 font-semibold text-teal-800'
 
 function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`
@@ -138,7 +140,7 @@ export default function PublicMediaViewer() {
                         <button
                             type="button"
                             onClick={() => setType('')}
-                            className={`${button} ${type === '' ? 'border-teal-600 bg-teal-50 font-semibold text-teal-800' : ''}`}
+                            className={type === '' ? activeButton : button}
                         >
                             Tất cả ({(data.totalAll ?? 0).toLocaleString('vi-VN')} ảnh,{' '}
                             {formatBytes(totalSize)})
@@ -148,7 +150,7 @@ export default function PublicMediaViewer() {
                                 key={row.prefix}
                                 type="button"
                                 onClick={() => setType(row.prefix)}
-                                className={`${button} ${type === row.prefix ? 'border-teal-600 bg-teal-50 font-semibold text-teal-800' : ''}`}
+                                className={type === row.prefix ? activeButton : button}
                             >
                                 {row.label} ({row.count.toLocaleString('vi-VN')},{' '}
                                 {formatBytes(row.sizeBytes)})

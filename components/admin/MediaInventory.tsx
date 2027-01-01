@@ -27,7 +27,9 @@ type MigrationTotals = {
   perCategory: Record<string, { migrated: number; skipped: number; failed: number }>
 }
 
-const button = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:opacity-50'
+const buttonBase = 'inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-sm disabled:opacity-50'
+const button = buttonBase + ' border-slate-300 bg-white text-slate-800'
+const primaryButton = buttonBase + ' border-emerald-700 bg-emerald-700 font-semibold text-white'
 const kindStyles: Record<InventoryKind, string> = {
   candidate: 'border-emerald-300 bg-emerald-50 text-emerald-800',
   review: 'border-amber-300 bg-amber-50 text-amber-800',
@@ -185,7 +187,7 @@ export default function MediaInventory() {
           Ảnh và file còn trong kho Supabase <span className="break-all font-mono text-xs">uploads</span>, gom theo loại. Tick loại muốn chuyển rồi bấm chuyển sang kho Backblaze chung; bản gốc trên Supabase vẫn giữ nguyên. Chỉ Admin xem và chuyển được.
         </p>
       </div>
-      <button disabled={loading || migrating} className={button + ' shrink-0 bg-emerald-700 font-semibold text-white'} onClick={() => void scan(Boolean(data))}>
+      <button disabled={loading || migrating} className={primaryButton + ' shrink-0'} onClick={() => void scan(Boolean(data))}>
         {loading ? 'Đang quét kho…' : data ? 'Quét lại' : 'Quét kho ảnh'}
       </button>
     </div>
@@ -270,7 +272,7 @@ export default function MediaInventory() {
             {migrating && <button className={button} onClick={() => { stopRef.current = true }}>Dừng</button>}
             <button
               disabled={!selectedRows.length || migrating || !destinationReady}
-              className={button + ' bg-emerald-700 font-semibold text-white'}
+              className={primaryButton}
               onClick={() => setConfirming(true)}
             >
               {migrating ? 'Đang chuyển…' : totals && !migrationDone ? 'Chuyển tiếp' : 'Chuyển sang kho chung'}
@@ -317,7 +319,7 @@ export default function MediaInventory() {
         </p>
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button className={button} onClick={() => setConfirming(false)}>Chưa chuyển</button>
-          <button className={button + ' bg-emerald-700 font-semibold text-white'} onClick={() => void runMigration()}>Chuyển ngay</button>
+          <button className={primaryButton} onClick={() => void runMigration()}>Chuyển ngay</button>
         </div>
       </section>
     </div>}

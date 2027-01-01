@@ -7,7 +7,9 @@ import Image from 'next/image'
 type Media = { path: string; filename: string; folder: boolean; url: string; size: number; mime: string; createdAt?: string; name?: string; description?: string; uploaderName?: string; trashedAt?: string }
 type Usage = { references: { type: string; id: string; title?: string; href?: string; scope?: 'current' | 'published' | 'history' | 'legacy' }[]; unchecked: string[]; missingTables?: string[]; note: string }
 type Preview = Usage & { path: string }
-const button = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:opacity-50'
+const buttonBase = 'inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-sm disabled:opacity-50'
+const button = buttonBase + ' border-slate-300 bg-white text-slate-800'
+const primaryButton = buttonBase + ' border-emerald-700 bg-emerald-700 font-semibold text-white'
 const input = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-slate-900'
 async function api(url: string, options?: RequestInit) {
   try {
@@ -76,7 +78,7 @@ export default function MediaManager() {
   return <main className="mx-auto max-w-7xl space-y-5 p-4 text-slate-900 sm:p-6">
     <nav className="flex flex-wrap gap-4 text-sm text-emerald-800"><Link href="/tools">← Công cụ quản lý</Link><Link href="/tools/media-inventory" className="underline">Kiểm kê ảnh theo loại</Link><Link href="/tools/courses/templates/legacy" className="underline">Mẫu cũ</Link><Link href="/tools/courses/templates/history" className="underline">Lịch sử trang</Link></nav>
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold">Thư viện media</h1><p className="mt-2 text-sm text-slate-600">Ảnh và file trong kho uploads dùng chung của hệ thống. Chỉ Admin được quản lý.</p></div>
-      <label className={button + ' relative cursor-pointer bg-emerald-700 text-white'}>Thêm ảnh / file<input aria-label="Thêm ảnh hoặc file" disabled={busy} className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,application/zip,.zip,text/plain" onChange={async event => {
+      <label className={primaryButton + ' relative cursor-pointer'}>Thêm ảnh / file<input aria-label="Thêm ảnh hoặc file" disabled={busy} className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,application/zip,.zip,text/plain" onChange={async event => {
         const file = event.target.files?.[0]; event.target.value = ''; if (!file) return
         if (file.size > 4 * 1024 * 1024) { setMessage('File tối đa 4 MB.'); return }
         setBusy(true); setMessage('')
