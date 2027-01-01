@@ -4,6 +4,7 @@ import { auth } from "@/auth"
 import prisma from "@/lib/prisma"
 import { revalidatePath } from "next/cache"
 import { saveBase64Image } from "@/lib/image-utils"
+import { deletePublicMediaUrl } from "@/lib/public-media/server"
 import { normalizePhone } from "@/lib/phone-utils"
 import { isTestAccount } from "@/lib/test-account"
 import { toTitleCase } from "@/lib/utils/text-format"
@@ -52,6 +53,10 @@ export async function updateUserProfile(data: {
 
         const normalizedPhone = data.phone ? normalizePhone(data.phone) : data.phone;
 
+        const previousUser = data.image
+            ? await prisma.user.findUnique({ where: { id: userId }, select: { image: true } })
+            : null;
+
         const user = await prisma.user.update({
             where: { id: userId },
             data: {
@@ -60,6 +65,11 @@ export async function updateUserProfile(data: {
                 image: finalImageUrl,
             }
         })
+
+        // Avatar cũ trong kho ảnh chung thì xóa, tránh rác tích dần.
+        if (previousUser?.image && previousUser.image !== finalImageUrl) {
+            await deletePublicMediaUrl(previousUser.image);
+        }
 
         revalidatePath('/account-settings')
 

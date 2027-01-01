@@ -1,0 +1,111 @@
+import { createHash } from 'node:crypto'
+import {
+    deleteB2Object,
+    putB2Object,
+    signB2Request,
+    type B2Config,
+} from '@/lib/assignment-images/b2'
+import {
+    buildPublicMediaKey,
+    parsePublicMediaKey,
+    parsePublicMediaUrl,
+    publicMediaUrl,
+} from './shared'
+
+/**
+ * Kho ảnh công khai chung: cấu hình bằng biến môi trường B2_PUBLIC_*,
+ * hoàn toàn độc lập với kho ảnh nộp bài (B2_*) nên nối được tài khoản
+ * Backblaze khác. Chưa cấu hình đủ thì trả null và nơi gọi giữ nguyên
+ * cách lưu Supabase Storage như cũ.
+ */
+export function publicMediaConfig(): B2Config | null {
+    const keyId = process.env.B2_PUBLIC_KEY_ID?.trim()
+    const applicationKey = process.env.B2_PUBLIC_APPLICATION_KEY?.trim()
+    const bucket = process.env.B2_PUBLIC_BUCKET?.trim()
+    const region = process.env.B2_PUBLIC_REGION?.trim()
+    if (!keyId || !applicationKey || !bucket || !region) return null
+    if (!/^[a-z]{2}-[a-z]+-\d{3}$/.test(region)) return null
+    const endpoint =
+        process.env.B2_PUBLIC_ENDPOINT?.trim() ||
+        `https://s3.${region}.backblazeb2.com`
+    try {
+        const parsed = new URL(endpoint)
+        if (parsed.protocol !== 'https:') return null
+    } catch {
+        return null
+    }
+    return { keyId, applicationKey, bucket, endpoint, region }
+}
+
+export function isPublicMediaConfigured(): boolean {
+    return publicMediaConfig() != null
+}
+
+/**
+ * Lưu ảnh công khai vào kho chung, trả địa chỉ /api/media/... để ghi vào
+ * dữ liệu. Trả null khi chưa cấu hình kho, loại ảnh không thuộc kho chung,
+ * hoặc tải lên thất bại — nơi gọi dự phòng cách lưu cũ, không chặn người dùng.
+ */
+export async function savePublicMediaImage(params: {
+    buffer: Buffer
+    filename: string
+    subDir: string
+    contentType: string
+}): Promise<string | null> {
+    const config = publicMediaConfig()
+    if (!config) return null
+    const key = buildPublicMediaKey(params.subDir, params.filename)
+    if (!key) return null
+    try {
+        await putB2Object({
+            config,
+            key,
+            body: params.buffer,
+            contentType: params.contentType,
+        })
+        return publicMediaUrl(key)
+    } catch (error) {
+        console.error('[PUBLIC-MEDIA] Không tải được ảnh lên kho chung:', error)
+        return null
+    }
+}
+
+/** Đọc một ảnh từ kho chung cho route phát ảnh. Null khi không có/không hợp lệ. */
+export async function readPublicMediaImage(
+    key: string,
+): Promise<{ body: ArrayBuffer; contentType: string | null } | null> {
+    const config = publicMediaConfig()
+    if (!config) return null
+    const validKey = parsePublicMediaKey(key)
+    if (!validKey) return null
+    const signed = signB2Request({
+        config,
+        method: 'GET',
+        key: validKey,
+        payloadHash: createHash('sha256').update('').digest('hex'),
+    })
+    const response = await fetch(signed.url, { headers: signed.headers })
+    if (!response.ok) return null
+    return {
+        body: await response.arrayBuffer(),
+        contentType: response.headers.get('content-type'),
+    }
+}
+
+/**
+ * Xóa ảnh cũ trong kho chung khi ảnh bìa/avatar được thay. Chỉ xóa khi địa
+ * chỉ cũ đúng là ảnh của kho chung; lỗi xóa chỉ ghi log, không chặn lưu.
+ */
+export async function deletePublicMediaUrl(
+    url: string | null | undefined,
+): Promise<void> {
+    const key = parsePublicMediaUrl(url)
+    if (!key) return
+    const config = publicMediaConfig()
+    if (!config) return
+    try {
+        await deleteB2Object({ config, key })
+    } catch (error) {
+        console.error('[PUBLIC-MEDIA] Không xóa được ảnh cũ khỏi kho chung:', error)
+    }
+}

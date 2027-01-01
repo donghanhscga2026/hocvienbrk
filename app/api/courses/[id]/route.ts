@@ -4,6 +4,7 @@ import { toTitleCase } from '@/lib/utils/text-format';
 import { requireCourseAccessApi } from '@/lib/course/permissions';
 import { resolveCourseCategoryName } from '@/lib/course/category';
 import { resolveImageUrl } from '@/lib/image-utils';
+import { deletePublicMediaUrl } from '@/lib/public-media/server';
 import { readOfferingDetails } from '@/lib/offerings/server';
 
 // ✅ GET - TEACHER chỉ thấy course có teacherId = userId
@@ -56,7 +57,7 @@ export async function PUT(
     // ✅ Check course tồn tại + quyền sửa
     const course = await prisma.course.findUnique({
       where: { id: parseInt(id) },
-      select: { teacherId: true }
+      select: { teacherId: true, link_anh_bia: true }
     });
 
     if (!course) {
@@ -139,6 +140,11 @@ export async function PUT(
           data: awardVoucherIds.map((voucherId: number) => ({ courseId, voucherId }))
         })
       }
+    }
+
+    // Ảnh bìa cũ trong kho ảnh chung thì xóa khi đã thay ảnh khác.
+    if ('link_anh_bia' in body && course.link_anh_bia && course.link_anh_bia !== body.link_anh_bia) {
+      await deletePublicMediaUrl(course.link_anh_bia);
     }
 
     return NextResponse.json({ success: true, course: updatedCourse });
