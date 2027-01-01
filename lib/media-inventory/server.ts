@@ -2,6 +2,7 @@ import 'server-only'
 import { Prisma } from '@prisma/client'
 import prisma from '@/lib/prisma'
 import { mediaStorage } from '@/lib/admin-media'
+import { publicMediaConfig } from '@/lib/public-media/server'
 import { aggregateInventory, normalizeReference, type InventoryFile, type InventoryRow } from './shared'
 
 /**
@@ -35,6 +36,8 @@ export type MediaInventory = {
   uncheckedSources: string[]
   missingSources: string[]
   referenceNote: string
+  /** Kho Backblaze chung đích của đợt chuyển; bucket null khi chưa nối. */
+  destination: { configured: boolean; bucket: string | null }
 }
 
 type StorageEntry = { id: string | null; name: string; created_at?: string | null; metadata?: { size?: number } | null }
@@ -181,6 +184,10 @@ export async function getMediaInventory(refresh = false): Promise<MediaInventory
       truncatedReasons,
       uncheckedSources: references.unchecked,
       missingSources: references.missing,
+      destination: (() => {
+        const config = publicMediaConfig()
+        return { configured: config != null, bucket: config?.bucket || null }
+      })(),
       referenceNote: 'Đang dùng nghĩa là đường dẫn file còn xuất hiện trong dữ liệu chính (khóa học, bài học, bài viết, website, trang giới thiệu, trang/mẫu khóa học kể cả lịch sử phiên bản, bình luận, thanh toán, cấu hình hệ thống, ảnh đại diện). Chưa thấy dùng chưa chắc là file thừa: file có thể được dùng trong mã nguồn, website ngoài hoặc file HTML/ZIP đã tải lên.',
     }
     cache = { at: Date.now(), data }
