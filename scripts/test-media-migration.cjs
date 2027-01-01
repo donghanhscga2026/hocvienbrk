@@ -15,7 +15,7 @@ function load(file) {
   return mod.exports
 }
 const migration = load('lib/media-inventory/migration-shared.ts')
-const { sanitizeMigrationFolders, isMigratableFolder, isMigratableImagePath, destinationKeyFor, collisionKeyFor, replaceOldReferences } = migration
+const { sanitizeMigrationFolders, isMigratableFolder, isMigratableImagePath, destinationKeyFor, collisionKeyFor, replaceOldReferences, isCompressibleImagePath, webpKeyFor, shouldUseCompressed, MIGRATION_COMPRESS_MAX_EDGE, MIGRATION_COMPRESS_WEBP_QUALITY } = migration
 
 // Chỉ 4 loại ảnh công khai được chuyển; gửi thẳng loại khóa lên cũng bị loại.
 assert.deepEqual(
@@ -72,7 +72,8 @@ const engine = fs.readFileSync(path.join(root, 'lib/media-inventory/migration-se
 assert.match(engine, /sanitizeMigrationFolders\(input\.folders\)/)
 assert.match(engine, /publicMediaConfig\(\)/)
 assert.match(engine, /media-migration:/)
-assert.doesNotMatch(engine, /\.remove\(|deleteB2Object/, 'không xóa bản gốc Supabase hay file kho chung')
+assert.doesNotMatch(engine, /\.remove\(/, 'không xóa bản gốc Supabase')
+assert.match(engine, /deleteB2Object\(\{ config, key: oldKey \}\)/, 'chỉ xóa bản chưa nén thừa trong kho chung sau khi nén lại')
 assert.doesNotMatch(engine, /'Payment'/, 'không rà/ghi bảng thanh toán')
 assert.match(engine, /MAX_FILES_PER_BATCH|BATCH_DEADLINE_MS/, 'chuyển theo đợt nhỏ có giới hạn')
 assert.match(engine, /admin-media:%/, 'bỏ qua metadata thư viện media khi đổi tham chiếu')
@@ -81,5 +82,35 @@ assert.match(ui, /type="checkbox"/)
 assert.match(ui, /Chuyển sang kho chung/)
 assert.match(ui, /bản gốc trên Supabase vẫn giữ nguyên/i)
 assert.match(ui, /role="progressbar"/)
+
+// Nén khi chuyển: jpg/png/webp nén được, GIF giữ nguyên; khóa đích đổi
+// đuôi .webp; chỉ dùng bản nén khi nhỏ hơn bản gốc.
+assert.equal(MIGRATION_COMPRESS_MAX_EDGE, 1600)
+assert.equal(MIGRATION_COMPRESS_WEBP_QUALITY, 82)
+assert.equal(isCompressibleImagePath('comments/a.jpg'), true)
+assert.equal(isCompressibleImagePath('comments/a.PNG'), true)
+assert.equal(isCompressibleImagePath('avatars/a.webp'), true)
+assert.equal(isCompressibleImagePath('comments/a.gif'), false)
+assert.equal(webpKeyFor('course-covers/bia.png'), 'course-covers/bia.webp')
+assert.equal(webpKeyFor('comments/anh-1a2b3c4d.jpeg'), 'comments/anh-1a2b3c4d.webp')
+assert.equal(webpKeyFor('avatars/u1.webp'), 'avatars/u1.webp')
+assert.equal(shouldUseCompressed(1000, 400), true)
+assert.equal(shouldUseCompressed(1000, 1000), false)
+assert.equal(shouldUseCompressed(1000, 1200), false)
+assert.equal(shouldUseCompressed(1000, 0), false)
+// Engine: nén bằng sharp, lỗi nén thì chép nguyên, báo byte tiết kiệm.
+assert.match(engine, /sharp\(original\)/)
+assert.match(engine, /withoutEnlargement: true/)
+assert.match(engine, /Không nén được ảnh này nên đã chép nguyên bản gốc/)
+assert.match(engine, /savedBytes/)
+assert.match(ui, /nén tiết kiệm/)
+assert.match(ui, /cạnh tối đa 1600px/)
+
+// Nén lại file đã chuyển chưa nén: nhận diện qua dấu chưa kiểm tra nén,
+// đổi tham chiếu từ địa chỉ kho chung cũ, đánh dấu đã kiểm tra.
+assert.match(engine, /compressionChecked/)
+assert.match(engine, /recompressMigratedFile/)
+assert.match(engine, /updateReferences\(oldPath, newUrl, oldUrl\)/)
+assert.match(ui, /đã chuyển trước đó mà chưa nén cũng được nén lại/)
 
 console.log('test-media-migration: ok')

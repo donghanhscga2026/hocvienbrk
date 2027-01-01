@@ -24,10 +24,14 @@ type MigrationTotals = {
   skipped: number
   failed: number
   failures: { path: string; error: string }[]
-  perCategory: Record<string, { migrated: number; skipped: number; failed: number }>
+  savedBytes: number
+  compressionNotes: { path: string; error: string }[]
+  perCategory: Record<string, { migrated: number; skipped: number; failed: number; savedBytes: number }>
 }
 
-const button = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:opacity-50'
+const buttonBase = 'inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-sm disabled:opacity-50'
+const button = buttonBase + ' border-slate-300 bg-white text-slate-800'
+const primaryButton = buttonBase + ' border-emerald-700 bg-emerald-700 font-semibold text-white'
 const kindStyles: Record<InventoryKind, string> = {
   candidate: 'border-emerald-300 bg-emerald-50 text-emerald-800',
   review: 'border-amber-300 bg-amber-50 text-amber-800',
@@ -44,7 +48,7 @@ function fileDate(value: string | null) {
 function count(value: number) {
   return value.toLocaleString('vi-VN')
 }
-const emptyTotals = (): MigrationTotals => ({ migrated: 0, skipped: 0, failed: 0, failures: [], perCategory: {} })
+const emptyTotals = (): MigrationTotals => ({ migrated: 0, skipped: 0, failed: 0, failures: [], savedBytes: 0, compressionNotes: [], perCategory: {} })
 
 export default function MediaInventory() {
   const [data, setData] = useState<Inventory | null>(null)
@@ -128,6 +132,8 @@ export default function MediaInventory() {
           skipped: number
           failed: number
           failures: { path: string; error: string }[]
+          savedBytes: number
+          compressionNotes: { path: string; error: string }[]
           perCategory: MigrationTotals['perCategory']
           nextCursor: string | null
           remaining: number
@@ -138,11 +144,12 @@ export default function MediaInventory() {
           const base = current || emptyTotals()
           const perCategory = { ...base.perCategory }
           for (const [folder, value] of Object.entries(body.perCategory as MigrationTotals['perCategory'])) {
-            const old = perCategory[folder] || { migrated: 0, skipped: 0, failed: 0 }
+            const old = perCategory[folder] || { migrated: 0, skipped: 0, failed: 0, savedBytes: 0 }
             perCategory[folder] = {
               migrated: old.migrated + value.migrated,
               skipped: old.skipped + value.skipped,
               failed: old.failed + value.failed,
+              savedBytes: old.savedBytes + (value.savedBytes || 0),
             }
           }
           return {
@@ -150,6 +157,8 @@ export default function MediaInventory() {
             skipped: base.skipped + body.skipped,
             failed: base.failed + body.failed,
             failures: [...base.failures, ...body.failures].slice(0, 100),
+            savedBytes: base.savedBytes + (body.savedBytes || 0),
+            compressionNotes: [...base.compressionNotes, ...(body.compressionNotes || [])].slice(0, 100),
             perCategory,
           }
         })
@@ -185,7 +194,7 @@ export default function MediaInventory() {
           Ảnh và file còn trong kho Supabase <span className="break-all font-mono text-xs">uploads</span>, gom theo loại. Tick loại muốn chuyển rồi bấm chuyển sang kho Backblaze chung; bản gốc trên Supabase vẫn giữ nguyên. Chỉ Admin xem và chuyển được.
         </p>
       </div>
-      <button disabled={loading || migrating} className={button + ' shrink-0 bg-emerald-700 font-semibold text-white'} onClick={() => void scan(Boolean(data))}>
+      <button disabled={loading || migrating} className={primaryButton + ' shrink-0'} onClick={() => void scan(Boolean(data))}>
         {loading ? 'Đang quét kho…' : data ? 'Quét lại' : 'Quét kho ảnh'}
       </button>
     </div>
@@ -252,6 +261,7 @@ export default function MediaInventory() {
             {!migratable && lockReason && <p className="mt-0.5 text-xs text-slate-500">{lockReason}</p>}
             {categoryTotals && <p className="mt-1 text-sm text-emerald-800">
               Đã xử lý loại này: chuyển {count(categoryTotals.migrated)} · bỏ qua {count(categoryTotals.skipped)} · lỗi {count(categoryTotals.failed)}
+              {categoryTotals.savedBytes > 0 && <> · nén tiết kiệm {formatBytes(categoryTotals.savedBytes)}</>}
             </p>}
             {row.samples.length > 0 && <p className="mt-1 break-all text-xs leading-5 text-slate-500">Ví dụ: {row.samples.join(' · ')}</p>}
           </article>
@@ -270,7 +280,7 @@ export default function MediaInventory() {
             {migrating && <button className={button} onClick={() => { stopRef.current = true }}>Dừng</button>}
             <button
               disabled={!selectedRows.length || migrating || !destinationReady}
-              className={button + ' bg-emerald-700 font-semibold text-white'}
+              className={primaryButton}
               onClick={() => setConfirming(true)}
             >
               {migrating ? 'Đang chuyển…' : totals && !migrationDone ? 'Chuyển tiếp' : 'Chuyển sang kho chung'}
@@ -286,11 +296,16 @@ export default function MediaInventory() {
           <p className="mt-2 text-sm" role="status">
             {migrationDone ? 'Chuyển xong. ' : migrating ? 'Đang chuyển theo đợt nhỏ. ' : ''}
             Thành công {count(totals.migrated)} · bỏ qua {count(totals.skipped)} · lỗi {count(totals.failed)}
+            {totals.savedBytes > 0 && <> · nén tiết kiệm {formatBytes(totals.savedBytes)}</>}
             {remaining !== null && remaining > 0 ? ` · còn ${count(remaining)} file` : ''}
           </p>
           {migrationDone && <p className="mt-1 text-sm text-slate-600">
             Ảnh đã chuyển hiển thị qua địa chỉ kho chung; bản gốc trên Supabase vẫn giữ nguyên. Quét lại để xem số liệu mới. File lỗi (nếu có) vẫn dùng địa chỉ cũ, bấm “Chuyển tiếp” để thử lại riêng các file đó.
           </p>}
+          {totals.compressionNotes.length > 0 && <div className="mt-2 max-h-48 overflow-auto rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5">
+            <p className="font-semibold">Ảnh không nén được nên đã chép nguyên bản gốc (vẫn chuyển thành công):</p>
+            {totals.compressionNotes.map(note => <p key={note.path} className="break-all">{note.path} — {note.error}</p>)}
+          </div>}
           {totals.failures.length > 0 && <div className="mt-2 max-h-48 overflow-auto rounded-lg border border-red-200 bg-red-50 p-3 text-xs leading-5">
             <p className="font-semibold">File chưa chuyển được (vẫn dùng địa chỉ cũ):</p>
             {totals.failures.map(failure => <p key={failure.path} className="break-all">{failure.path} — {failure.error}</p>)}
@@ -313,11 +328,11 @@ export default function MediaInventory() {
         </ul>
         <p className="mt-3 text-sm">Tổng cộng <strong>{count(selectedFiles)} file</strong> · <strong>{formatBytes(selectedSize)}</strong>, chuyển tới kho <strong className="break-all">{data?.destination.bucket}</strong> trên Backblaze.</p>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Từng ảnh được chép sang kho chung, kiểm tra đủ dung lượng rồi mới đổi địa chỉ trong dữ liệu. Bản gốc trên Supabase giữ nguyên, không xóa; có bảng đối chiếu địa chỉ cũ–mới nên quay lui được. File nào lỗi sẽ giữ địa chỉ cũ và được liệt kê ở cuối. Chuyển theo đợt nhỏ, dừng giữa chừng rồi chuyển tiếp vẫn an toàn.
+          Ảnh jpg/png/webp được nén nhẹ trước khi chuyển (cạnh tối đa 1600px, định dạng WebP), ảnh động GIF giữ nguyên; bản nén không nhỏ hơn bản gốc thì giữ bản gốc. Ảnh đã chuyển trước đó mà chưa nén cũng được nén lại trong lượt này, bản chưa nén thừa trong kho chung sẽ bị xóa. Từng ảnh đưa sang kho chung, kiểm tra đủ dung lượng rồi mới đổi địa chỉ trong dữ liệu. Bản gốc trên Supabase giữ nguyên, không xóa; có bảng đối chiếu địa chỉ cũ–mới nên quay lui được. File nào lỗi sẽ giữ địa chỉ cũ và được liệt kê ở cuối. Chuyển theo đợt nhỏ, dừng giữa chừng rồi chuyển tiếp vẫn an toàn.
         </p>
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button className={button} onClick={() => setConfirming(false)}>Chưa chuyển</button>
-          <button className={button + ' bg-emerald-700 font-semibold text-white'} onClick={() => void runMigration()}>Chuyển ngay</button>
+          <button className={primaryButton} onClick={() => void runMigration()}>Chuyển ngay</button>
         </div>
       </section>
     </div>}
