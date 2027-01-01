@@ -21,6 +21,15 @@ import {
   webpKeyFor,
   type MigratableFolder,
 } from './migration-shared'
+import {
+  MIGRATE_SELECTED_MAX,
+  MIGRATION_BATCH_DEADLINE_MS,
+  MIGRATION_BATCH_MAX_BYTES,
+  MIGRATION_BATCH_MAX_FILES,
+  sanitizeSelectedPaths,
+  shouldStartNextMigrationFile,
+} from './files-shared'
+import { invalidateMediaInventoryCache } from './server'
 
 /**
  * Chuyển ảnh cũ Supabase -> kho Backblaze chung, theo đợt nhỏ để không chạm
@@ -33,8 +42,14 @@ import {
  * thay địa chỉ mới về địa chỉ cũ theo bản đồ đối chiếu.
  */
 
-const MAX_FILES_PER_BATCH = 8
-const BATCH_DEADLINE_MS = 25000
+// Đợt nhỏ hẳn lại (trước 8 file/25 giây, dễ chạm giới hạn máy chủ rồi
+// trình duyệt báo Failed to fetch): tối đa 3 ảnh, 6 MB, bắt đầu ảnh mới
+// chỉ khi còn trong 12 giây đầu của đợt. Giao diện gọi lặp và tự thử lại.
+export const MAX_FILES_PER_BATCH = MIGRATION_BATCH_MAX_FILES
+export const MAX_BYTES_PER_BATCH = MIGRATION_BATCH_MAX_BYTES
+export const BATCH_DEADLINE_MS = MIGRATION_BATCH_DEADLINE_MS
+/** Trần số mục liệt kê xét trong một đợt (kể cả file không phải ảnh bị bỏ qua). */
+const MAX_SCANNED_PER_BATCH = 200
 const MAX_LISTED_FILES = 30000
 const MAX_DEPTH = 8
 const PLACEHOLDER = '.emptyFolderPlaceholder'
@@ -57,6 +72,12 @@ export type MigrationBatchResult = {
   /** Số file còn lại sau con trỏ trong các loại đã chọn. */
   remaining: number
   done: boolean
+  /** Đường dẫn đã xử lý trong đợt này (chuyển riêng ảnh đã chọn dùng để bỏ khỏi hàng đợi). */
+  processedPaths: string[]
+  /** Đường dẫn bị loại vì không thuộc loại ảnh được phép chuyển. */
+  invalidPaths: string[]
+  /** Cảnh báo không chặn kết quả, ví dụ chưa rà xong tham chiếu. */
+  warnings: string[]
 }
 
 export class MigrationConfigError extends Error {}
@@ -70,7 +91,18 @@ function shortHash(oldPath: string): string {
 
 type ListedFile = { path: string; size: number }
 
+// Đệm danh sách file 90 giây: các đợt nhỏ gọi liên tiếp không liệt kê
+// lại toàn bộ kho mỗi đợt. Xóa bản gốc xong đệm bị bỏ ngay.
+let listCache: { key: string; at: number; files: ListedFile[] } | null = null
+export function invalidateMigrationListCache() {
+  listCache = null
+}
+
 async function listCategoryFiles(folders: MigratableFolder[]): Promise<ListedFile[]> {
+  const cacheKey = folders.join(',')
+  if (listCache && listCache.key === cacheKey && Date.now() - listCache.at < 90000) {
+    return listCache.files
+  }
   const storage = mediaStorage()
   const files: ListedFile[] = []
   const queue = [...folders] as string[]
@@ -99,7 +131,9 @@ async function listCategoryFiles(folders: MigratableFolder[]): Promise<ListedFil
       if (entries.length < 1000) break
     }
   }
-  return files.sort((a, b) => a.path.localeCompare(b.path))
+  const sorted = files.sort((a, b) => a.path.localeCompare(b.path))
+  listCache = { key: cacheKey, at: Date.now(), files: sorted }
+  return sorted
 }
 
 async function headB2Object(config: B2Config, key: string): Promise<{ size: number } | null> {
@@ -107,7 +141,7 @@ async function headB2Object(config: B2Config, key: string): Promise<{ size: numb
     config, method: 'HEAD', key,
     payloadHash: createHash('sha256').update('').digest('hex'),
   })
-  const response = await fetch(signed.url, { method: 'HEAD', headers: signed.headers })
+  const response = await fetch(signed.url, { method: 'HEAD', headers: signed.headers, signal: AbortSignal.timeout(10000) })
   if (response.status === 404) return null
   if (!response.ok) throw new Error(`Không kiểm tra được kho chung (mã ${response.status}).`)
   return { size: Number(response.headers.get('content-length') || 0) }
@@ -167,11 +201,27 @@ function likePattern(value: string): string {
   return `%${value.replace(/[\\%_]/g, ch => `\\${ch}`)}%`
 }
 
-/** Thay địa chỉ cũ bằng địa chỉ mới trong mọi nguồn đã biết. Trả số chỗ đã thay. */
-async function updateReferences(oldPath: string, newUrl: string, extraOldUrl?: string): Promise<number> {
+export type ReferenceUpdate = {
+  oldPath: string
+  newUrl: string
+  /** Địa chỉ kho chung cũ khi nén lại file đã chuyển. */
+  extraOldUrl?: string
+  /** Bản đồ đối chiếu hiện tại, để đánh dấu đã rà tham chiếu xong. */
+  mappingSnapshot: Record<string, unknown>
+}
+
+/**
+ * Thay địa chỉ cũ bằng địa chỉ mới cho cả đợt trong một lần rà: mỗi cột
+ * dữ liệu chỉ truy vấn một lần cho mọi ảnh của đợt (trước đây rà lại toàn
+ * bộ cho từng ảnh, kể cả ảnh đã chuyển bị bỏ qua — phần nặng nhất của mỗi
+ * đợt). Trả về false nếu có cột chạm trần dòng nên chưa chắc rà hết; khi
+ * đó không đánh dấu đã rà xong để lần chạy sau rà lại.
+ */
+async function updateReferencesBatch(entries: ReferenceUpdate[]): Promise<boolean> {
+  if (!entries.length) return true
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || null
   const columns = await referenceColumns()
-  let replacements = 0
+  let complete = true
   for (const { table, idColumn, column, isJson } of columns) {
     const tableRef = Prisma.raw(`public."${table}"`)
     const columnRef = Prisma.raw(`"${column}"`)
@@ -179,29 +229,36 @@ async function updateReferences(oldPath: string, newUrl: string, extraOldUrl?: s
     const guard = table === 'SystemConfig'
       ? Prisma.sql`AND "key" NOT LIKE 'admin-media:%' AND "key" NOT LIKE ${MAPPING_PREFIX + '%'}`
       : Prisma.empty
+    const patterns = entries.flatMap(entry => entry.extraOldUrl
+      ? [entry.oldPath, entry.extraOldUrl]
+      : [entry.oldPath])
+    const condition = Prisma.join(
+      patterns.map(pattern => Prisma.sql`${columnRef}::text LIKE ${likePattern(pattern)} ESCAPE '\\'`),
+      ' OR ',
+    )
     let rows: { id: string; content: string }[]
     try {
       rows = await prisma.$queryRaw<{ id: string; content: string }[]>(Prisma.sql`
         SELECT ${idRef}::text AS id, ${columnRef}::text AS content FROM ${tableRef}
-        WHERE (${columnRef}::text LIKE ${likePattern(oldPath)} ESCAPE '\\'
-          ${extraOldUrl ? Prisma.sql`OR ${columnRef}::text LIKE ${likePattern(extraOldUrl)} ESCAPE '\\'` : Prisma.empty}) ${guard}
-        LIMIT 500`)
+        WHERE (${condition}) ${guard}
+        LIMIT 501`)
     } catch (error) {
       if (OPTIONAL_TABLES.has(table)) continue
       throw error
     }
-    for (const row of rows) {
+    if (rows.length > 500) complete = false
+    for (const row of rows.slice(0, 500)) {
       if (!row.content) continue
-      const replaced = replaceOldReferences(row.content, oldPath, supabaseUrl, newUrl)
-      // Nén lại file đã chuyển: tham chiếu đang trỏ địa chỉ kho chung cũ,
-      // thay thẳng địa chỉ đó bằng địa chỉ bản nén.
-      let content = replaced.content
-      let count = replaced.replacements
-      if (extraOldUrl && extraOldUrl !== newUrl && content.includes(extraOldUrl)) {
-        count += content.split(extraOldUrl).length - 1
-        content = content.split(extraOldUrl).join(newUrl)
+      let content = row.content
+      for (const entry of entries) {
+        content = replaceOldReferences(content, entry.oldPath, supabaseUrl, entry.newUrl).content
+        // Nén lại file đã chuyển: tham chiếu đang trỏ địa chỉ kho chung cũ,
+        // thay thẳng địa chỉ đó bằng địa chỉ bản nén.
+        if (entry.extraOldUrl && entry.extraOldUrl !== entry.newUrl && content.includes(entry.extraOldUrl)) {
+          content = content.split(entry.extraOldUrl).join(entry.newUrl)
+        }
       }
-      if (!count || content === row.content) continue
+      if (content === row.content) continue
       if (isJson) {
         await prisma.$executeRaw(Prisma.sql`
           UPDATE ${tableRef} SET ${columnRef} = ${content}::jsonb WHERE ${idRef}::text = ${row.id}`)
@@ -209,10 +266,20 @@ async function updateReferences(oldPath: string, newUrl: string, extraOldUrl?: s
         await prisma.$executeRaw(Prisma.sql`
           UPDATE ${tableRef} SET ${columnRef} = ${content} WHERE ${idRef}::text = ${row.id}`)
       }
-      replacements += count
     }
   }
-  return replacements
+  if (complete) {
+    // Đánh dấu đã rà tham chiếu: lần chạy sau ảnh này bị bỏ qua ngay,
+    // không rà lại toàn bộ dữ liệu nữa.
+    const markedAt = new Date().toISOString()
+    for (const entry of entries) {
+      await prisma.systemConfig.update({
+        where: { key: mappingKey(entry.oldPath) },
+        data: { value: { ...entry.mappingSnapshot, referencesUpdatedAt: markedAt } },
+      }).catch(() => undefined)
+    }
+  }
+  return complete
 }
 
 type PreparedFile = {
@@ -267,6 +334,8 @@ type MigrateOneResult = {
   status: 'migrated' | 'skipped'
   savedBytes: number
   note?: string
+  /** Việc rà/thay tham chiếu gom lại cuối đợt; vắng mặt khi đã rà xong từ trước. */
+  referenceUpdate?: ReferenceUpdate
 }
 
 /** Đưa file lên kho chung tại khóa đích, né trùng tên, kiểm tra lại dung lượng. */
@@ -309,6 +378,8 @@ type MappingValue = {
   compressionChecked?: boolean
   savedBytes?: number
   migratedAt?: string
+  referencesUpdatedAt?: string
+  originalDeletedAt?: string
 }
 
 /**
@@ -328,18 +399,21 @@ async function recompressMigratedFile(
   const prepared = await prepareForMigration(oldPath, original)
   const checkedAt = new Date().toISOString()
   if (!prepared.compressed) {
+    const snapshot = {
+      ...mapped, originalSize: original.length,
+      compressed: false, compressionChecked: true, savedBytes: 0,
+      recompressedAt: checkedAt,
+    }
     await prisma.systemConfig.update({
       where: { key: mappingKey(oldPath) },
-      data: {
-        value: {
-          ...mapped, originalSize: original.length,
-          compressed: false, compressionChecked: true, savedBytes: 0,
-          recompressedAt: checkedAt,
-        },
-      },
+      data: { value: snapshot },
     })
-    await updateReferences(oldPath, mapped.newUrl as string)
-    return { status: 'skipped', savedBytes: 0, note: prepared.note }
+    return {
+      status: 'skipped', savedBytes: 0, note: prepared.note,
+      referenceUpdate: mapped.referencesUpdatedAt
+        ? undefined
+        : { oldPath, newUrl: mapped.newUrl as string, mappingSnapshot: snapshot },
+    }
   }
   const hash = shortHash(oldPath)
   const baseKey = destinationKeyFor(oldPath, hash)
@@ -353,24 +427,26 @@ async function recompressMigratedFile(
   const newUrl = publicMediaUrl(destKey)
   const oldKey = mapped.newKey
   const oldUrl = mapped.newUrl as string
+  const snapshot = {
+    ...mapped, newKey: destKey, newUrl, bucket: config.bucket,
+    size: prepared.buffer.length, originalSize: original.length,
+    compressed: true, compressionChecked: true,
+    savedBytes: prepared.savedBytes, recompressedAt: checkedAt,
+  }
+  delete (snapshot as MappingValue).referencesUpdatedAt
   await prisma.systemConfig.update({
     where: { key: mappingKey(oldPath) },
-    data: {
-      value: {
-        ...mapped, newKey: destKey, newUrl, bucket: config.bucket,
-        size: prepared.buffer.length, originalSize: original.length,
-        compressed: true, compressionChecked: true,
-        savedBytes: prepared.savedBytes, recompressedAt: checkedAt,
-      },
-    },
+    data: { value: snapshot },
   })
-  await updateReferences(oldPath, newUrl, oldUrl)
   // Xóa bản chưa nén thừa trong kho chung; lỗi xóa không chặn kết quả,
   // bản gốc trên Supabase không bao giờ bị đụng tới.
   if (oldKey && oldKey !== destKey) {
     await deleteB2Object({ config, key: oldKey }).catch(() => undefined)
   }
-  return { status: 'migrated', savedBytes: prepared.savedBytes }
+  return {
+    status: 'migrated', savedBytes: prepared.savedBytes,
+    referenceUpdate: { oldPath, newUrl, extraOldUrl: oldUrl, mappingSnapshot: snapshot },
+  }
 }
 
 async function migrateOneFile(file: ListedFile, config: B2Config): Promise<MigrateOneResult> {
@@ -383,8 +459,14 @@ async function migrateOneFile(file: ListedFile, config: B2Config): Promise<Migra
     if (isCompressibleImagePath(oldPath) && !mapped.compressionChecked) {
       return recompressMigratedFile(oldPath, mapped, config)
     }
-    await updateReferences(oldPath, mapped.newUrl)
-    return { status: 'skipped', savedBytes: 0 }
+    // Đã rà tham chiếu xong ở lượt trước thì bỏ qua ngay, không rà lại
+    // toàn bộ dữ liệu cho từng ảnh đã chuyển như trước.
+    return {
+      status: 'skipped', savedBytes: 0,
+      referenceUpdate: mapped.referencesUpdatedAt
+        ? undefined
+        : { oldPath, newUrl: mapped.newUrl, mappingSnapshot: { ...mapped } },
+    }
   }
 
   const hash = shortHash(oldPath)
@@ -422,27 +504,56 @@ async function migrateOneFile(file: ListedFile, config: B2Config): Promise<Migra
     create: { key: mappingKey(oldPath), value: mappingValue },
     update: { value: mappingValue },
   })
-  await updateReferences(oldPath, newUrl)
-  return { status: 'migrated', savedBytes: prepared.savedBytes, note: prepared.note }
+  return {
+    status: 'migrated', savedBytes: prepared.savedBytes, note: prepared.note,
+    referenceUpdate: { oldPath, newUrl, mappingSnapshot: mappingValue },
+  }
 }
 
-export async function migrateMediaBatch(input: { folders: unknown; cursor?: unknown }): Promise<MigrationBatchResult> {
-  const folders = sanitizeMigrationFolders(input.folders)
-  if (!folders.length) {
-    throw new MigrationConfigError('Chưa chọn loại ảnh nào được phép chuyển. Ảnh chứng từ thanh toán và file hệ thống không chuyển.')
-  }
+export async function migrateMediaBatch(input: {
+  folders?: unknown
+  cursor?: unknown
+  /** Chuyển riêng các ảnh đã tick chọn; máy chủ tự kiểm tra từng đường dẫn. */
+  paths?: unknown
+}): Promise<MigrationBatchResult> {
   const config = publicMediaConfig()
   if (!config) {
     throw new MigrationConfigError('Kho ảnh chung chưa được nối (thiếu cấu hình B2_PUBLIC_* trên Vercel) nên chưa chuyển được.')
   }
-  const cursor = typeof input.cursor === 'string' && input.cursor ? input.cursor : null
-  const files = await listCategoryFiles(folders)
-  const pending = cursor ? files.filter(file => file.path > cursor) : files
+
+  // Hai cách chọn: theo loại (con trỏ vị trí) hoặc từng ảnh đã tick chọn
+  // (danh sách đường dẫn rõ ràng, kiểm tra lại ở máy chủ theo danh sách
+  // loại được phép — gửi thẳng payments/system lên cũng bị loại).
+  const selectedMode = Array.isArray(input.paths)
+  let pending: ListedFile[]
+  let invalidPaths: string[] = []
+  if (selectedMode) {
+    const selected = sanitizeSelectedPaths(input.paths, MIGRATE_SELECTED_MAX)
+    if (selected.tooMany) {
+      throw new MigrationConfigError(`Một lượt gửi tối đa ${MIGRATE_SELECTED_MAX} ảnh đã chọn, giao diện sẽ gửi tiếp phần còn lại.`)
+    }
+    if (!selected.paths.length && !selected.invalid.length) {
+      throw new MigrationConfigError('Chưa chọn ảnh nào để chuyển.')
+    }
+    invalidPaths = selected.invalid
+    // Dung lượng chưa biết trước khi tải; ngân sách đợt dựa trên số ảnh
+    // và thời gian, ảnh đầu tiên của đợt luôn được xử lý.
+    pending = selected.paths.map(path => ({ path, size: 0 }))
+  } else {
+    const folders = sanitizeMigrationFolders(input.folders)
+    if (!folders.length) {
+      throw new MigrationConfigError('Chưa chọn loại ảnh nào được phép chuyển. Ảnh chứng từ thanh toán và file hệ thống không chuyển.')
+    }
+    const cursor = typeof input.cursor === 'string' && input.cursor ? input.cursor : null
+    const files = await listCategoryFiles(folders)
+    pending = cursor ? files.filter(file => file.path > cursor) : files
+  }
 
   const result: MigrationBatchResult = {
     bucket: config.bucket, migrated: 0, skipped: 0, failed: 0, failures: [],
     savedBytes: 0, compressionNotes: [],
     perCategory: {}, nextCursor: null, remaining: pending.length, done: false,
+    processedPaths: [], invalidPaths, warnings: [],
   }
   const bump = (path: string, field: 'migrated' | 'skipped' | 'failed', savedBytes = 0) => {
     const folder = path.split('/')[0]
@@ -454,22 +565,36 @@ export async function migrateMediaBatch(input: { folders: unknown; cursor?: unkn
     result.savedBytes += savedBytes
   }
 
-  const deadline = Date.now() + BATCH_DEADLINE_MS
+  const startedAt = Date.now()
+  const referenceUpdates: ReferenceUpdate[] = []
   let attempted = 0
+  let attemptedBytes = 0
+  let scanned = 0
   let index = 0
   for (; index < pending.length; index++) {
     const file = pending[index]
     if (!isMigratableImagePath(file.path)) {
       bump(file.path, 'skipped')
+      result.processedPaths.push(file.path)
       result.nextCursor = file.path
+      scanned += 1
+      if (scanned >= MAX_SCANNED_PER_BATCH) { index += 1; break }
       continue
     }
-    if (attempted >= MAX_FILES_PER_BATCH || Date.now() >= deadline) break
+    if (!shouldStartNextMigrationFile({
+      attempted,
+      attemptedBytes,
+      nextSize: file.size,
+      elapsedMs: Date.now() - startedAt,
+    })) break
     attempted += 1
+    attemptedBytes += Math.max(0, file.size)
+    scanned += 1
     try {
       const one = await migrateOneFile(file, config)
       bump(file.path, one.status, one.savedBytes)
       if (one.note) result.compressionNotes.push({ path: file.path, error: one.note })
+      if (one.referenceUpdate) referenceUpdates.push(one.referenceUpdate)
     } catch (error) {
       bump(file.path, 'failed')
       result.failures.push({
@@ -477,10 +602,28 @@ export async function migrateMediaBatch(input: { folders: unknown; cursor?: unkn
         error: error instanceof Error ? error.message : 'Không chuyển được file này.',
       })
     }
+    result.processedPaths.push(file.path)
     result.nextCursor = file.path
+    if (scanned >= MAX_SCANNED_PER_BATCH) { index += 1; break }
   }
   result.remaining = pending.length - index
   result.done = result.remaining === 0
-  if (result.done) result.nextCursor = null
+  if (result.done || selectedMode) result.nextCursor = null
+
+  // Rà/thay tham chiếu một lần cho cả đợt. Lỗi ở bước này không làm hỏng
+  // ảnh đã chuyển: địa chỉ cũ vẫn mở được vì bản gốc còn nguyên, và bản
+  // đồ đối chiếu chưa có dấu đã rà nên lượt sau sẽ rà lại.
+  if (referenceUpdates.length) {
+    try {
+      const complete = await updateReferencesBatch(referenceUpdates)
+      if (!complete) {
+        result.warnings.push('Chưa rà hết nơi đang dùng địa chỉ cũ trong đợt này; bấm chuyển tiếp để rà lại, ảnh đã chuyển vẫn dùng được.')
+      }
+    } catch (error) {
+      console.error('[Media migration references]', error instanceof Error ? error.message : 'Unknown error')
+      result.warnings.push('Chưa đổi được địa chỉ cũ sang địa chỉ kho chung trong đợt này; bấm chuyển tiếp để rà lại, ảnh vẫn mở bằng địa chỉ cũ.')
+    }
+  }
+  if (result.migrated > 0) invalidateMediaInventoryCache()
   return result
 }

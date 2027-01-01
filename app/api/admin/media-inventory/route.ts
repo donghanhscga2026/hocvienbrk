@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/api-auth'
 import { getMediaInventory } from '@/lib/media-inventory/server'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
 /**
  * Kiểm kê chỉ đọc kho Supabase Storage `uploads` theo loại ảnh.
