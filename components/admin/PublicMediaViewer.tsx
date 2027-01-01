@@ -139,6 +139,7 @@ export default function PublicMediaViewer() {
     const [usage, setUsage] = useState<Record<string, UsageInfo>>({})
     const [usageLoading, setUsageLoading] = useState(false)
     const [usageFilter, setUsageFilter] = useState<UsageFilter>('all')
+    const [previewKey, setPreviewKey] = useState('')
     const requestId = useRef(0)
     const usageRequested = useRef<Set<string>>(new Set())
 
@@ -325,6 +326,49 @@ export default function PublicMediaViewer() {
         })
     }
 
+    const allVisibleSelected =
+        visibleItems.length > 0 &&
+        visibleItems.every(item => selected.includes(item.key))
+
+    function toggleSelectAllVisible() {
+        if (allVisibleSelected) {
+            const visibleKeys = new Set(visibleItems.map(item => item.key))
+            setSelected(previous => previous.filter(key => !visibleKeys.has(key)))
+            return
+        }
+        // Trần xóa một lượt là 20 ảnh: chọn tất cả đang hiện nhưng dừng ở
+        // trần này, xóa xong chọn tiếp lượt sau.
+        setSelected(previous => {
+            const next = [...previous]
+            for (const item of visibleItems) {
+                if (next.length >= 20) break
+                if (!next.includes(item.key)) next.push(item.key)
+            }
+            return next
+        })
+    }
+
+    const previewIndex = visibleItems.findIndex(item => item.key === previewKey)
+    const previewItem = previewIndex >= 0 ? visibleItems[previewIndex] : null
+
+    useEffect(() => {
+        if (!previewItem) return
+        function onKey(event: KeyboardEvent) {
+            if (event.key === 'Escape') setPreviewKey('')
+            if (event.key === 'ArrowLeft' && previewIndex > 0) {
+                setPreviewKey(visibleItems[previewIndex - 1].key)
+            }
+            if (
+                event.key === 'ArrowRight' &&
+                previewIndex < visibleItems.length - 1
+            ) {
+                setPreviewKey(visibleItems[previewIndex + 1].key)
+            }
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+    }, [previewItem, previewIndex, visibleItems])
+
     return (
         <div className="mx-auto w-full max-w-6xl p-4 text-slate-800">
             <h1 className="text-xl font-semibold">Kho ảnh chung</h1>
@@ -423,6 +467,16 @@ export default function PublicMediaViewer() {
                         >
                             Chọn ảnh chưa thấy dùng (tối đa 20)
                         </button>
+                        <button
+                            type="button"
+                            disabled={!visibleItems.length || deleting}
+                            onClick={toggleSelectAllVisible}
+                            className={button}
+                        >
+                            {allVisibleSelected
+                                ? 'Bỏ chọn tất cả đang hiện'
+                                : `Chọn tất cả đang hiện (${Math.min(visibleItems.length, 20)}/${visibleItems.length}, tối đa 20)`}
+                        </button>
                         <span className="text-sm text-slate-600">
                             {usageLoading
                                 ? 'Đang kiểm tra nơi đang dùng…'
@@ -516,14 +570,21 @@ export default function PublicMediaViewer() {
                                         onChange={() => toggleSelected(item.key)}
                                         className="h-5 w-5 shrink-0"
                                     />
-                                    {/* Ảnh xem trước lấy qua route phát ảnh của web. */}
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img
-                                        src={item.url}
-                                        alt={item.filename}
-                                        loading="lazy"
-                                        className="h-14 w-14 shrink-0 rounded-md object-cover"
-                                    />
+                                    <button
+                                        type="button"
+                                        aria-label={`Xem lớn ảnh ${item.filename}`}
+                                        onClick={() => setPreviewKey(item.key)}
+                                        className="shrink-0 rounded-md"
+                                    >
+                                        {/* Ảnh xem trước lấy qua route phát ảnh của web. */}
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                            src={item.url}
+                                            alt={item.filename}
+                                            loading="lazy"
+                                            className="h-14 w-14 rounded-md object-cover"
+                                        />
+                                    </button>
                                     <div className="min-w-0 flex-1">
                                         <p className="truncate text-sm font-medium" title={item.key}>
                                             {item.filename}
@@ -568,6 +629,92 @@ export default function PublicMediaViewer() {
                         </div>
                     )}
                 </>
+            )}
+
+            {previewItem && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3"
+                    onClick={() => setPreviewKey('')}
+                >
+                    <div
+                        className="max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-4 text-slate-800"
+                        onClick={event => event.stopPropagation()}
+                    >
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                                <p className="break-all text-sm font-semibold">
+                                    {previewItem.filename}
+                                </p>
+                                <p className="text-xs text-slate-500">
+                                    {formatBytes(previewItem.sizeBytes)} ·{' '}
+                                    {fileDate(previewItem.lastModified)} · ảnh{' '}
+                                    {previewIndex + 1}/{visibleItems.length}
+                                </p>
+                                <UsageBadge info={usage[previewItem.key]} />
+                            </div>
+                            <button
+                                type="button"
+                                aria-label="Đóng xem ảnh lớn"
+                                onClick={() => setPreviewKey('')}
+                                className={button}
+                            >
+                                Đóng
+                            </button>
+                        </div>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                            src={previewItem.url}
+                            alt={previewItem.filename}
+                            className="mx-auto mt-3 max-h-[62vh] w-auto max-w-full rounded-lg object-contain"
+                        />
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex gap-2">
+                                <button
+                                    type="button"
+                                    disabled={previewIndex <= 0}
+                                    onClick={() =>
+                                        setPreviewKey(visibleItems[previewIndex - 1].key)
+                                    }
+                                    className={button}
+                                >
+                                    Ảnh trước
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={previewIndex >= visibleItems.length - 1}
+                                    onClick={() =>
+                                        setPreviewKey(visibleItems[previewIndex + 1].key)
+                                    }
+                                    className={button}
+                                >
+                                    Ảnh sau
+                                </button>
+                            </div>
+                            <div className="flex gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => void copyUrl(previewItem)}
+                                    className={button}
+                                >
+                                    {copied === previewItem.key
+                                        ? 'Đã chép'
+                                        : 'Chép địa chỉ'}
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={deleting}
+                                    onClick={() => {
+                                        setPreviewKey('')
+                                        setConfirming([previewItem])
+                                    }}
+                                    className={dangerButton}
+                                >
+                                    Xóa ảnh này
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             )}
 
             {confirming.length > 0 && (
