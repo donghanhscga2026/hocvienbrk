@@ -6,7 +6,7 @@ import prisma from '@/lib/prisma'
 import { mediaStorage } from '@/lib/admin-media'
 import { publicMediaConfig } from '@/lib/public-media/server'
 import { publicMediaUrl } from '@/lib/public-media/shared'
-import { putB2Object, signB2Request, type B2Config } from '@/lib/assignment-images/b2'
+import { deleteB2Object, putB2Object, signB2Request, type B2Config } from '@/lib/assignment-images/b2'
 import {
   collisionKeyFor,
   contentTypeForImagePath,
@@ -168,7 +168,7 @@ function likePattern(value: string): string {
 }
 
 /** Thay địa chỉ cũ bằng địa chỉ mới trong mọi nguồn đã biết. Trả số chỗ đã thay. */
-async function updateReferences(oldPath: string, newUrl: string): Promise<number> {
+async function updateReferences(oldPath: string, newUrl: string, extraOldUrl?: string): Promise<number> {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || null
   const columns = await referenceColumns()
   let replacements = 0
@@ -183,7 +183,8 @@ async function updateReferences(oldPath: string, newUrl: string): Promise<number
     try {
       rows = await prisma.$queryRaw<{ id: string; content: string }[]>(Prisma.sql`
         SELECT ${idRef}::text AS id, ${columnRef}::text AS content FROM ${tableRef}
-        WHERE ${columnRef}::text LIKE ${likePattern(oldPath)} ESCAPE '\\' ${guard}
+        WHERE (${columnRef}::text LIKE ${likePattern(oldPath)} ESCAPE '\\'
+          ${extraOldUrl ? Prisma.sql`OR ${columnRef}::text LIKE ${likePattern(extraOldUrl)} ESCAPE '\\'` : Prisma.empty}) ${guard}
         LIMIT 500`)
     } catch (error) {
       if (OPTIONAL_TABLES.has(table)) continue
@@ -192,15 +193,23 @@ async function updateReferences(oldPath: string, newUrl: string): Promise<number
     for (const row of rows) {
       if (!row.content) continue
       const replaced = replaceOldReferences(row.content, oldPath, supabaseUrl, newUrl)
-      if (!replaced.replacements || replaced.content === row.content) continue
+      // Nén lại file đã chuyển: tham chiếu đang trỏ địa chỉ kho chung cũ,
+      // thay thẳng địa chỉ đó bằng địa chỉ bản nén.
+      let content = replaced.content
+      let count = replaced.replacements
+      if (extraOldUrl && extraOldUrl !== newUrl && content.includes(extraOldUrl)) {
+        count += content.split(extraOldUrl).length - 1
+        content = content.split(extraOldUrl).join(newUrl)
+      }
+      if (!count || content === row.content) continue
       if (isJson) {
         await prisma.$executeRaw(Prisma.sql`
-          UPDATE ${tableRef} SET ${columnRef} = ${replaced.content}::jsonb WHERE ${idRef}::text = ${row.id}`)
+          UPDATE ${tableRef} SET ${columnRef} = ${content}::jsonb WHERE ${idRef}::text = ${row.id}`)
       } else {
         await prisma.$executeRaw(Prisma.sql`
-          UPDATE ${tableRef} SET ${columnRef} = ${replaced.content} WHERE ${idRef}::text = ${row.id}`)
+          UPDATE ${tableRef} SET ${columnRef} = ${content} WHERE ${idRef}::text = ${row.id}`)
       }
-      replacements += replaced.replacements
+      replacements += count
     }
   }
   return replacements
@@ -260,13 +269,120 @@ type MigrateOneResult = {
   note?: string
 }
 
+/** Đưa file lên kho chung tại khóa đích, né trùng tên, kiểm tra lại dung lượng. */
+async function uploadVerified(
+  config: B2Config, destKey: string, alternateKey: string | null,
+  buffer: Buffer, contentType: string,
+): Promise<string> {
+  let key = destKey
+  const occupied = await headB2Object(config, key)
+  if (occupied && occupied.size !== buffer.length) {
+    if (!alternateKey || alternateKey === key) {
+      throw new Error('Tên file đích đã bị file khác chiếm trong kho chung.')
+    }
+    key = alternateKey
+    const alternateOccupied = await headB2Object(config, key)
+    if (alternateOccupied && alternateOccupied.size !== buffer.length) {
+      throw new Error('Tên file đích dự phòng cũng đã bị file khác chiếm trong kho chung.')
+    }
+    if (alternateOccupied) return key
+  }
+  if (!occupied || occupied.size !== buffer.length) {
+    await putB2Object({ config, key, body: buffer, contentType })
+    const verified = await headB2Object(config, key)
+    if (!verified || verified.size !== buffer.length) {
+      throw new Error('Tải lên kho chung xong nhưng kiểm tra lại chưa khớp dung lượng.')
+    }
+  }
+  return key
+}
+
+type MappingValue = {
+  oldPath?: string
+  newKey?: string
+  newUrl?: string
+  bucket?: string
+  category?: string
+  size?: number
+  originalSize?: number
+  compressed?: boolean
+  compressionChecked?: boolean
+  savedBytes?: number
+  migratedAt?: string
+}
+
+/**
+ * Nén lại file đã chuyển trước khi có tính năng nén (bản đồ đối chiếu chưa
+ * có dấu đã kiểm tra nén). Lấy bản gốc trên Supabase, nén, đưa bản nén lên
+ * kho chung, đổi tham chiếu từ địa chỉ kho chung cũ sang bản nén, cập nhật
+ * bản đồ, rồi xóa bản chưa nén thừa trong kho chung. Bản gốc Supabase giữ
+ * nguyên. Nén không nhỏ hơn hoặc nén lỗi thì đánh dấu đã kiểm tra để lần
+ * chạy sau bỏ qua, không lặp vô hạn.
+ */
+async function recompressMigratedFile(
+  oldPath: string, mapped: MappingValue, config: B2Config,
+): Promise<MigrateOneResult> {
+  const { data, error } = await mediaStorage().download(oldPath)
+  if (error || !data) throw new Error('Không tải được file gốc từ Supabase để nén lại.')
+  const original = Buffer.from(await data.arrayBuffer())
+  const prepared = await prepareForMigration(oldPath, original)
+  const checkedAt = new Date().toISOString()
+  if (!prepared.compressed) {
+    await prisma.systemConfig.update({
+      where: { key: mappingKey(oldPath) },
+      data: {
+        value: {
+          ...mapped, originalSize: original.length,
+          compressed: false, compressionChecked: true, savedBytes: 0,
+          recompressedAt: checkedAt,
+        },
+      },
+    })
+    await updateReferences(oldPath, mapped.newUrl as string)
+    return { status: 'skipped', savedBytes: 0, note: prepared.note }
+  }
+  const hash = shortHash(oldPath)
+  const baseKey = destinationKeyFor(oldPath, hash)
+  if (!baseKey) throw new Error('Loại file không thuộc diện chuyển kho chung.')
+  const alternateBase = collisionKeyFor(oldPath, hash)
+  const destKey = await uploadVerified(
+    config, webpKeyFor(baseKey),
+    alternateBase ? webpKeyFor(alternateBase) : null,
+    prepared.buffer, 'image/webp',
+  )
+  const newUrl = publicMediaUrl(destKey)
+  const oldKey = mapped.newKey
+  const oldUrl = mapped.newUrl as string
+  await prisma.systemConfig.update({
+    where: { key: mappingKey(oldPath) },
+    data: {
+      value: {
+        ...mapped, newKey: destKey, newUrl, bucket: config.bucket,
+        size: prepared.buffer.length, originalSize: original.length,
+        compressed: true, compressionChecked: true,
+        savedBytes: prepared.savedBytes, recompressedAt: checkedAt,
+      },
+    },
+  })
+  await updateReferences(oldPath, newUrl, oldUrl)
+  // Xóa bản chưa nén thừa trong kho chung; lỗi xóa không chặn kết quả,
+  // bản gốc trên Supabase không bao giờ bị đụng tới.
+  if (oldKey && oldKey !== destKey) {
+    await deleteB2Object({ config, key: oldKey }).catch(() => undefined)
+  }
+  return { status: 'migrated', savedBytes: prepared.savedBytes }
+}
+
 async function migrateOneFile(file: ListedFile, config: B2Config): Promise<MigrateOneResult> {
   const oldPath = file.path
   const existing = await prisma.systemConfig.findUnique({ where: { key: mappingKey(oldPath) } })
-  const mapped = existing?.value as { newUrl?: string } | null
+  const mapped = existing?.value as MappingValue | null
   if (mapped?.newUrl) {
-    // Đã chuyển trước đó: chỉ rà lại tham chiếu (phòng lần chạy trước dừng
-    // giữa chừng), không tải lại file.
+    // Đã chuyển trước khi có nén và chưa kiểm tra nén: nén lại ngay trong
+    // lượt chạy này. Đã kiểm tra rồi thì chỉ rà lại tham chiếu.
+    if (isCompressibleImagePath(oldPath) && !mapped.compressionChecked) {
+      return recompressMigratedFile(oldPath, mapped, config)
+    }
     await updateReferences(oldPath, mapped.newUrl)
     return { status: 'skipped', savedBytes: 0 }
   }
@@ -281,29 +397,15 @@ async function migrateOneFile(file: ListedFile, config: B2Config): Promise<Migra
   const prepared = await prepareForMigration(oldPath, original)
   const buffer = prepared.buffer
   // Bản nén đổi đuôi .webp; bản chép nguyên giữ khóa đích như trước.
-  let destKey = prepared.compressed ? webpKeyFor(baseKey) : baseKey
+  const initialKey = prepared.compressed ? webpKeyFor(baseKey) : baseKey
   const contentType = prepared.compressed ? 'image/webp' : contentTypeForImagePath(oldPath)
 
-  const occupied = await headB2Object(config, destKey)
-  if (occupied && occupied.size !== buffer.length) {
-    const alternateBase = collisionKeyFor(oldPath, hash)
-    const alternate = alternateBase
-      ? (prepared.compressed ? webpKeyFor(alternateBase) : alternateBase)
-      : null
-    if (!alternate || alternate === destKey) throw new Error('Tên file đích đã bị file khác chiếm trong kho chung.')
-    destKey = alternate
-    const alternateOccupied = await headB2Object(config, destKey)
-    if (alternateOccupied && alternateOccupied.size !== buffer.length) {
-      throw new Error('Tên file đích dự phòng cũng đã bị file khác chiếm trong kho chung.')
-    }
-  }
-  if (!occupied || occupied.size !== buffer.length) {
-    await putB2Object({ config, key: destKey, body: buffer, contentType })
-    const verified = await headB2Object(config, destKey)
-    if (!verified || verified.size !== buffer.length) {
-      throw new Error('Tải lên kho chung xong nhưng kiểm tra lại chưa khớp dung lượng.')
-    }
-  }
+  const alternateBase = collisionKeyFor(oldPath, hash)
+  const destKey = await uploadVerified(
+    config, initialKey,
+    alternateBase ? (prepared.compressed ? webpKeyFor(alternateBase) : alternateBase) : null,
+    buffer, contentType,
+  )
 
   const newUrl = publicMediaUrl(destKey)
   // Ghi bản đồ đối chiếu trước khi đổi tham chiếu: dừng giữa chừng ở đâu
@@ -311,7 +413,7 @@ async function migrateOneFile(file: ListedFile, config: B2Config): Promise<Migra
   const mappingValue = {
     oldPath, newKey: destKey, newUrl, bucket: config.bucket,
     category: oldPath.split('/')[0], size: buffer.length,
-    originalSize: original.length, compressed: prepared.compressed,
+    originalSize: original.length, compressed: prepared.compressed, compressionChecked: true,
     savedBytes: prepared.savedBytes,
     migratedAt: new Date().toISOString(),
   }

@@ -328,7 +328,7 @@ export default function MediaInventory() {
         </ul>
         <p className="mt-3 text-sm">Tổng cộng <strong>{count(selectedFiles)} file</strong> · <strong>{formatBytes(selectedSize)}</strong>, chuyển tới kho <strong className="break-all">{data?.destination.bucket}</strong> trên Backblaze.</p>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Ảnh jpg/png/webp được nén nhẹ trước khi chuyển (cạnh tối đa 1600px, định dạng WebP), ảnh động GIF giữ nguyên; bản nén không nhỏ hơn bản gốc thì giữ bản gốc. Từng ảnh đưa sang kho chung, kiểm tra đủ dung lượng rồi mới đổi địa chỉ trong dữ liệu. Bản gốc trên Supabase giữ nguyên, không xóa; có bảng đối chiếu địa chỉ cũ–mới nên quay lui được. File nào lỗi sẽ giữ địa chỉ cũ và được liệt kê ở cuối. Chuyển theo đợt nhỏ, dừng giữa chừng rồi chuyển tiếp vẫn an toàn.
+          Ảnh jpg/png/webp được nén nhẹ trước khi chuyển (cạnh tối đa 1600px, định dạng WebP), ảnh động GIF giữ nguyên; bản nén không nhỏ hơn bản gốc thì giữ bản gốc. Ảnh đã chuyển trước đó mà chưa nén cũng được nén lại trong lượt này, bản chưa nén thừa trong kho chung sẽ bị xóa. Từng ảnh đưa sang kho chung, kiểm tra đủ dung lượng rồi mới đổi địa chỉ trong dữ liệu. Bản gốc trên Supabase giữ nguyên, không xóa; có bảng đối chiếu địa chỉ cũ–mới nên quay lui được. File nào lỗi sẽ giữ địa chỉ cũ và được liệt kê ở cuối. Chuyển theo đợt nhỏ, dừng giữa chừng rồi chuyển tiếp vẫn an toàn.
         </p>
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button className={button} onClick={() => setConfirming(false)}>Chưa chuyển</button>

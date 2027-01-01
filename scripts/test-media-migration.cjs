@@ -72,7 +72,8 @@ const engine = fs.readFileSync(path.join(root, 'lib/media-inventory/migration-se
 assert.match(engine, /sanitizeMigrationFolders\(input\.folders\)/)
 assert.match(engine, /publicMediaConfig\(\)/)
 assert.match(engine, /media-migration:/)
-assert.doesNotMatch(engine, /\.remove\(|deleteB2Object/, 'không xóa bản gốc Supabase hay file kho chung')
+assert.doesNotMatch(engine, /\.remove\(/, 'không xóa bản gốc Supabase')
+assert.match(engine, /deleteB2Object\(\{ config, key: oldKey \}\)/, 'chỉ xóa bản chưa nén thừa trong kho chung sau khi nén lại')
 assert.doesNotMatch(engine, /'Payment'/, 'không rà/ghi bảng thanh toán')
 assert.match(engine, /MAX_FILES_PER_BATCH|BATCH_DEADLINE_MS/, 'chuyển theo đợt nhỏ có giới hạn')
 assert.match(engine, /admin-media:%/, 'bỏ qua metadata thư viện media khi đổi tham chiếu')
@@ -104,5 +105,12 @@ assert.match(engine, /Không nén được ảnh này nên đã chép nguyên b�
 assert.match(engine, /savedBytes/)
 assert.match(ui, /nén tiết kiệm/)
 assert.match(ui, /cạnh tối đa 1600px/)
+
+// Nén lại file đã chuyển chưa nén: nhận diện qua dấu chưa kiểm tra nén,
+// đổi tham chiếu từ địa chỉ kho chung cũ, đánh dấu đã kiểm tra.
+assert.match(engine, /compressionChecked/)
+assert.match(engine, /recompressMigratedFile/)
+assert.match(engine, /updateReferences\(oldPath, newUrl, oldUrl\)/)
+assert.match(ui, /đã chuyển trước đó mà chưa nén cũng được nén lại/)
 
 console.log('test-media-migration: ok')
