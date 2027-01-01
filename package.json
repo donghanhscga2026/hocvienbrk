@@ -28,7 +28,8 @@
     "add-site-profiles-tool": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/add-site-profiles-tool.ts",
     "migrate-external-images": "ts-node -P tsconfig.seed.json scripts/migrate-external-images-to-supabase.ts",
     "test:care-brain": "node scripts/test-care-brain.cjs",
-    "test:care-bridge": "node scripts/test-care-bridge.cjs"
+    "test:care-bridge": "node scripts/test-care-bridge.cjs",
+    "test:media-inventory": "node scripts/test-media-inventory.cjs"
   },
   "dependencies": {
     "@auth/core": "0.41.3",
