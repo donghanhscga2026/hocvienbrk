@@ -11,6 +11,10 @@ import {
     parsePublicMediaUrl,
     publicMediaUrl,
 } from './shared'
+import {
+    parsePublicMediaListXml,
+    type PublicMediaItem,
+} from './list'
 
 /**
  * Kho ảnh công khai chung: cấu hình bằng biến môi trường B2_PUBLIC_*,
@@ -107,5 +111,66 @@ export async function deletePublicMediaUrl(
         await deleteB2Object({ config, key })
     } catch (error) {
         console.error('[PUBLIC-MEDIA] Không xóa được ảnh cũ khỏi kho chung:', error)
+    }
+}
+
+/** Trần quét một lượt xem kho, tránh liệt kê không giới hạn. */
+export const PUBLIC_MEDIA_LIST_MAX_ITEMS = 10000
+const PUBLIC_MEDIA_LIST_PAGE_SIZE = 1000
+
+export interface PublicMediaListing {
+    configured: boolean
+    bucket: string | null
+    items: PublicMediaItem[]
+    /** True khi kho còn ảnh vượt trần quét của một lượt xem. */
+    truncated: boolean
+}
+
+/**
+ * Liệt kê ảnh trong kho chung cho màn hình xem của quản trị (chỉ đọc).
+ * Đi theo continuation token của ListObjectsV2, dừng ở trần
+ * PUBLIC_MEDIA_LIST_MAX_ITEMS và báo truncated để giao diện nói rõ.
+ * Chưa cấu hình B2_PUBLIC_* thì configured=false, không ném lỗi.
+ */
+export async function listPublicMediaImages(): Promise<PublicMediaListing> {
+    const config = publicMediaConfig()
+    if (!config) {
+        return { configured: false, bucket: null, items: [], truncated: false }
+    }
+    const items: PublicMediaItem[] = []
+    let continuationToken: string | null = null
+    let truncated = false
+    do {
+        const query: Record<string, string> = {
+            'list-type': '2',
+            'max-keys': String(PUBLIC_MEDIA_LIST_PAGE_SIZE),
+        }
+        if (continuationToken) query['continuation-token'] = continuationToken
+        const signed = signB2Request({
+            config,
+            method: 'GET',
+            key: '',
+            query,
+            payloadHash: createHash('sha256').update('').digest('hex'),
+        })
+        const response = await fetch(signed.url, { headers: signed.headers })
+        if (!response.ok) {
+            throw new Error(
+                `Không đọc được danh sách ảnh trong kho chung (mã ${response.status}).`,
+            )
+        }
+        const page = parsePublicMediaListXml(await response.text())
+        items.push(...page.items)
+        continuationToken = page.nextContinuationToken
+        if (items.length >= PUBLIC_MEDIA_LIST_MAX_ITEMS && continuationToken) {
+            truncated = true
+            break
+        }
+    } while (continuationToken)
+    return {
+        configured: true,
+        bucket: config.bucket,
+        items: items.slice(0, PUBLIC_MEDIA_LIST_MAX_ITEMS),
+        truncated,
     }
 }

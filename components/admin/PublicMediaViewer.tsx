@@ -1,0 +1,243 @@
+'use client'
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+type Summary = { prefix: string; label: string; count: number; sizeBytes: number }
+type Item = {
+    key: string
+    filename: string
+    prefix: string
+    sizeBytes: number
+    lastModified: string | null
+    url: string
+}
+type Listing = {
+    configured: boolean
+    message?: string
+    bucket?: string
+    truncated?: boolean
+    summary?: Summary[]
+    totalAll?: number
+    total?: number
+    nextOffset?: number | null
+    items?: Item[]
+}
+
+const button =
+    'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:opacity-50'
+
+function formatBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+    return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
+}
+
+function fileDate(value: string | null): string {
+    return value && Number.isFinite(Date.parse(value))
+        ? new Date(value).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
+        : 'chưa rõ ngày'
+}
+
+/**
+ * Màn hình xem kho ảnh chung, chỉ quản trị. Chỉ xem: không có nút xóa,
+ * tải lên hay di chuyển ảnh.
+ */
+export default function PublicMediaViewer() {
+    const [data, setData] = useState<Listing | null>(null)
+    const [items, setItems] = useState<Item[]>([])
+    const [type, setType] = useState('')
+    const [search, setSearch] = useState('')
+    const [loading, setLoading] = useState(false)
+    const [message, setMessage] = useState('')
+    const [copied, setCopied] = useState('')
+    const requestId = useRef(0)
+
+    const load = useCallback(
+        async (offset: number, append: boolean) => {
+            const id = ++requestId.current
+            setLoading(true)
+            setMessage('')
+            try {
+                const params = new URLSearchParams()
+                if (type) params.set('type', type)
+                if (search.trim()) params.set('search', search.trim())
+                if (offset > 0) params.set('offset', String(offset))
+                const response = await fetch(`/api/public-media/list?${params}`, {
+                    cache: 'no-store',
+                    signal: AbortSignal.timeout(60000),
+                })
+                const body = (await response.json().catch(() => null)) as Listing | null
+                if (!response.ok || !body) {
+                    throw new Error(
+                        (body as { error?: string } | null)?.error ||
+                            'Không đọc được kho ảnh chung, thử lại sau.',
+                    )
+                }
+                if (id !== requestId.current) return
+                setData(body)
+                setItems(previous =>
+                    append ? [...previous, ...(body.items ?? [])] : (body.items ?? []),
+                )
+            } catch (error) {
+                if (id === requestId.current) {
+                    setMessage(
+                        error instanceof Error
+                            ? error.message
+                            : 'Không đọc được kho ảnh chung, thử lại sau.',
+                    )
+                }
+            } finally {
+                if (id === requestId.current) setLoading(false)
+            }
+        },
+        [type, search],
+    )
+
+    useEffect(() => {
+        const timer = setTimeout(() => void load(0, false), 300)
+        return () => clearTimeout(timer)
+    }, [load])
+
+    async function copyUrl(item: Item) {
+        const absolute = `${window.location.origin}${item.url}`
+        try {
+            await navigator.clipboard.writeText(absolute)
+            setCopied(item.key)
+            setTimeout(() => setCopied(''), 2000)
+        } catch {
+            setMessage(`Địa chỉ ảnh: ${absolute}`)
+        }
+    }
+
+    const summary = data?.summary ?? []
+    const totalSize = summary.reduce((sum, row) => sum + row.sizeBytes, 0)
+
+    return (
+        <div className="mx-auto w-full max-w-6xl p-4 text-slate-800">
+            <h1 className="text-xl font-semibold">Kho ảnh chung</h1>
+            <p className="mt-1 text-sm text-slate-600">
+                Ảnh bìa khóa học, ảnh đại diện, ảnh bài giảng và ảnh bình luận đang
+                nằm trong kho chung. Màn hình này chỉ để xem, chỉ quản trị thấy được.
+            </p>
+
+            {data && !data.configured && (
+                <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+                    {data.message || 'Chưa nối kho ảnh chung.'}
+                </div>
+            )}
+            {message && (
+                <div className="mt-4 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+                    {message}
+                </div>
+            )}
+
+            {data?.configured && (
+                <>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setType('')}
+                            className={`${button} ${type === '' ? 'border-teal-600 bg-teal-50 font-semibold text-teal-800' : ''}`}
+                        >
+                            Tất cả ({(data.totalAll ?? 0).toLocaleString('vi-VN')} ảnh,{' '}
+                            {formatBytes(totalSize)})
+                        </button>
+                        {summary.map(row => (
+                            <button
+                                key={row.prefix}
+                                type="button"
+                                onClick={() => setType(row.prefix)}
+                                className={`${button} ${type === row.prefix ? 'border-teal-600 bg-teal-50 font-semibold text-teal-800' : ''}`}
+                            >
+                                {row.label} ({row.count.toLocaleString('vi-VN')},{' '}
+                                {formatBytes(row.sizeBytes)})
+                            </button>
+                        ))}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <input
+                            value={search}
+                            onChange={event => setSearch(event.target.value)}
+                            placeholder="Tìm theo tên file ảnh"
+                            className="min-h-11 w-full max-w-sm rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800"
+                        />
+                        <button
+                            type="button"
+                            onClick={() => void load(0, false)}
+                            disabled={loading}
+                            className={button}
+                        >
+                            {loading ? 'Đang đọc kho…' : 'Đọc lại kho'}
+                        </button>
+                        <span className="text-sm text-slate-600">
+                            Kho: {data.bucket}
+                            {data.truncated
+                                ? ' · kho còn nhiều ảnh hơn một lượt xem, danh sách dưới đây chưa đủ hết'
+                                : ''}
+                        </span>
+                    </div>
+
+                    {items.length === 0 && !loading ? (
+                        <p className="mt-6 text-sm text-slate-600">
+                            Chưa có ảnh nào khớp lựa chọn này.
+                        </p>
+                    ) : (
+                        <ul className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                            {items.map(item => (
+                                <li
+                                    key={item.key}
+                                    className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-2"
+                                >
+                                    {/* Ảnh xem trước lấy qua route phát ảnh của web. */}
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                        src={item.url}
+                                        alt={item.filename}
+                                        loading="lazy"
+                                        className="h-14 w-14 shrink-0 rounded-md object-cover"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                        <p className="truncate text-sm font-medium" title={item.key}>
+                                            {item.filename}
+                                        </p>
+                                        <p className="text-xs text-slate-500">
+                                            {formatBytes(item.sizeBytes)} · {fileDate(item.lastModified)}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => void copyUrl(item)}
+                                        className="shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs"
+                                    >
+                                        {copied === item.key ? 'Đã chép' : 'Chép địa chỉ'}
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+
+                    {data.nextOffset != null && (
+                        <div className="mt-4">
+                            <button
+                                type="button"
+                                disabled={loading}
+                                onClick={() => void load(data.nextOffset ?? 0, true)}
+                                className={button}
+                            >
+                                {loading
+                                    ? 'Đang đọc kho…'
+                                    : `Xem thêm (đang hiện ${items.length}/${(data.total ?? 0).toLocaleString('vi-VN')} ảnh)`}
+                            </button>
+                        </div>
+                    )}
+                </>
+            )}
+
+            {!data && loading && (
+                <p className="mt-6 text-sm text-slate-600">Đang đọc kho ảnh chung…</p>
+            )}
+        </div>
+    )
+}
