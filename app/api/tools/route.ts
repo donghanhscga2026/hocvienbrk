@@ -33,6 +33,13 @@ export async function GET() {
       url: '/tools/assignment-storage', roles: ['ADMIN', 'TEACHER'], order: 13,
       isActive: true, createdAt: new Date(), updatedAt: new Date(),
     })
+    // Kho ảnh chung cũng có sẵn trong app, chỉ quản trị xem được.
+    if (!tools.some(tool => tool.slug === 'public-media')) tools.push({
+      id: -7, slug: 'public-media', name: 'Kho ảnh chung',
+      description: 'bgTeal500|Xem ảnh bìa, avatar, ảnh bài giảng, ảnh bình luận trong kho chung', icon: 'HardDrive',
+      url: '/tools/public-media', roles: ['ADMIN'], order: 15,
+      isActive: true, createdAt: new Date(), updatedAt: new Date(),
+    })
     if (await getCurrentDeploymentBrand()) {
       const session = await auth()
       const id = session?.user?.id == null ? NaN : Number(session.user.id)
@@ -59,7 +66,7 @@ export async function GET() {
         canSeeAssignmentStorage = (await readTeacherStorage(viewerId).catch(() => null))?.enabledByAdmin === true
       }
     }
-    const visibleTools = tools.filter(tool => tool.slug !== 'assignment-storage' || canSeeAssignmentStorage).filter(tool => !isProfileTool(tool) || canCreateProfile(session?.user?.role)).map(tool => ({
+    const visibleTools = tools.filter(tool => tool.slug !== 'assignment-storage' || canSeeAssignmentStorage).filter(tool => tool.slug !== 'public-media' || viewerRole === 'ADMIN').filter(tool => !isProfileTool(tool) || canCreateProfile(session?.user?.role)).map(tool => ({
       ...tool,
       // Công cụ cũ đã được gộp vào tab mặc định của trang Hỗ trợ.
       url: tool.url.split(/[?#]/)[0] === '/tools/account-assistant' ? '/tools/ho-tro' : tool.url,
